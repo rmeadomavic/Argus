@@ -1,0 +1,120 @@
+"""Exercise the settings HTTP boundary in-process, without service startup."""
+
+import secrets
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Barrier
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from fastapi.templating import Jinja2Templates
+
+from argus import config_api
+from argus.web import app_state
+from argus.web.middleware.auth import AuthMiddleware
+from argus.web.routers import auth, config
+
+
+@pytest.fixture
+def settings(tmp_path, monkeypatch):
+    active = tmp_path / "argus.ini"
+    factory = Path(__file__).resolve().parents[1] / "config/argus.ini.factory"
+    active.write_bytes(factory.read_bytes())
+    monkeypatch.setattr(config_api, "_config_path", active)
+    config_api._backup_path().write_bytes(b"[general]\nhostname = prior\n")
+    monkeypatch.setattr(config.events, "log", lambda *args, **kwargs: None)
+    monkeypatch.setattr(app_state, "web_password", secrets.token_hex(16))
+    monkeypatch.setattr(app_state, "session_secret", secrets.token_bytes(32))
+    monkeypatch.setattr(app_state, "auth_failures", {})
+
+    app = FastAPI()
+    monkeypatch.setattr(
+        auth, "_templates", Jinja2Templates(directory=str(app_state.TEMPLATE_DIR)),
+        raising=False,
+    )
+    app.add_middleware(AuthMiddleware)
+    app.include_router(auth.router)
+    app.include_router(config.router)
+    return app
+
+
+def test_sign_in_and_settings_templates(settings):
+    with TestClient(settings) as client:
+        page = client.get("/login")
+        assert page.status_code == 200
+        assert 'id="login-password"' in page.text
+        login(client)
+        dashboard = client.get("/")
+        assert dashboard.status_code == 200
+        assert 'id="btn-config-check"' in dashboard.text
+
+
+def login(client):
+    assert client.get("/api/config/full").status_code == 401
+    response = client.post("/api/login", json={"password": app_state.web_password})
+    assert response.status_code == 200
+    assert client.cookies.get("argus_session")
+
+
+def file_state():
+    state = {}
+    for path in (config_api.get_config_path(), config_api._backup_path()):
+        info = path.stat()
+        state[path] = (info.st_ino, info.st_mtime_ns, path.read_bytes())
+    return state
+
+
+def test_validation_reads_only_saved_settings(settings, monkeypatch):
+    def unexpected_write(*args, **kwargs):
+        pytest.fail("validation attempted to write settings")
+
+    monkeypatch.setattr(app_state, "write_config", unexpected_write)
+    with TestClient(settings) as client:
+        login(client)
+        before = file_state()
+        response = client.get("/api/config/validate")
+        assert response.status_code == 200
+        assert response.json()["ok"] is True
+        assert file_state() == before
+
+
+def test_rejected_multipart_import_preserves_active_and_backup(settings):
+    with TestClient(settings) as client:
+        login(client)
+        before = file_state()
+        response = client.post(
+            "/api/config/import",
+            files={"file": ("bad.json", b'{"dashboard":{"port":"70000"}}', "application/json")},
+        )
+        assert response.status_code == 422
+        assert response.json()["detail"]["errors"]
+        assert file_state() == before
+
+
+def test_concurrent_sessions_keep_both_edits(settings, monkeypatch):
+    # Synchronize after HTTP parsing, immediately before the real transaction.
+    ready = Barrier(2, timeout=10)
+    write = app_state.write_config
+
+    def simultaneous_write(*args, **kwargs):
+        ready.wait()
+        return write(*args, **kwargs)
+
+    monkeypatch.setattr(app_state, "write_config", simultaneous_write)
+    with TestClient(settings) as first, TestClient(settings) as second:
+        login(first)
+        login(second)
+        assert first.cookies["argus_session"] != second.cookies["argus_session"]
+        edits = {"hostname": "test-studio", "callsign": "TEST-02"}
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            requests = [
+                pool.submit(client.post, "/api/config/full", json={"general": {key: value}})
+                for client, (key, value) in zip((first, second), edits.items())
+            ]
+            for request in requests:
+                response = request.result(timeout=15)
+                assert response.status_code == 200
+                assert response.json()["skipped"] == []
+        saved = first.get("/api/config/full").json()["general"]
+        assert edits.items() <= saved.items()

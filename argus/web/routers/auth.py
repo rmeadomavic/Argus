@@ -19,12 +19,12 @@ def bind_templates(templates: Jinja2Templates) -> None:
 
 @router.get("/", response_class=HTMLResponse)
 async def index(request: Request):
-    return _templates.TemplateResponse("base.html", {"request": request})
+    return _templates.TemplateResponse(request, "base.html")
 
 
 @router.get("/overview", response_class=HTMLResponse)
 async def overview_page(request: Request):
-    return _templates.TemplateResponse("overview.html", {"request": request})
+    return _templates.TemplateResponse(request, "overview.html")
 
 
 @router.get("/login", response_class=HTMLResponse)
@@ -34,7 +34,7 @@ async def login_page(request: Request):
     cookie = request.cookies.get("argus_session", "")
     if cookie and validate_session_cookie(cookie):
         return RedirectResponse(url="/", status_code=302)
-    return _templates.TemplateResponse("login.html", {"request": request, "error": request.query_params.get("error", "")})
+    return _templates.TemplateResponse(request, "login.html", {"error": request.query_params.get("error", "")})
 
 
 @router.post("/api/login")

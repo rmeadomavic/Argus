@@ -86,7 +86,14 @@ private backup if you need to recover those values.
 The config writer uses a persistent sibling lock and same-directory temporary
 files on Linux. The service needs write access to the configuration directory.
 Use a regular config file and keep the lock file in place. A directory sync
-failure after replacement can leave the new file visible. Reload before retrying.
+failure after replacement can leave the new file visible. If the dashboard
+cannot confirm a save or import, copy pending edits and reload before retrying.
+
+For Windows development, install the Windows dependencies from
+`requirements-test.txt` and run `python -m pytest -q`. The writer uses a
+Windows byte-range lock, copies the active file's access rules and restricts
+backups to the owner. Windows flushes file contents before replacement.
+Directory sync after replacement is available on Linux only.
 
 ## Dashboard
 

@@ -10,6 +10,7 @@
     var baseline = null;
     var loading = false;
     var saving = false;
+    var needsReadback = false;
 
     function changes() {
         var current = collectConfig();
@@ -28,14 +29,19 @@
         var dirty = Object.keys(changes()).length > 0;
         var busy = loading || saving;
         document.getElementById("settings-state").textContent =
-            loading ? "Loading settings…" : saving ? "Saving…" : !baseline ? "Reload required" :
+            loading ? "Loading settings…" : saving ? "Saving…" : !baseline || needsReadback ? "Reload required" :
             dirty ? "Unsaved changes" : "Up to date";
-        document.getElementById("btn-settings-apply").disabled = busy || !dirty;
+        document.getElementById("btn-settings-apply").disabled = busy || needsReadback || !dirty;
         document.querySelectorAll("#tab-settings .settings-content input, #tab-settings .settings-content select, #btn-apply-wifi")
-            .forEach(function (el) { el.disabled = busy || !baseline; });
+            .forEach(function (el) { el.disabled = busy || needsReadback || !baseline; });
         ["btn-settings-reset", "btn-config-import", "btn-factory-reset"].forEach(function (id) {
-            document.getElementById(id).disabled = busy;
+            document.getElementById(id).disabled = busy || (needsReadback && id !== "btn-settings-reset");
         });
+    }
+
+    function requireReadback(title) {
+        needsReadback = true;
+        showSaveWarnings(["The file may have changed. Copy any pending edits, then reload before retrying."], title);
     }
 
     // Merged behavior: preserve Kismet port bounds while using schema-driven field mappings.
@@ -126,6 +132,7 @@
                 schema = results[0];
                 populateForm(results[1]);
                 baseline = collectConfig();
+                needsReadback = false;
                 loading = false;
                 updateState();
                 validateFieldMap();
@@ -268,7 +275,7 @@
                 showSaveWarnings(warnings, warnings.length ? "Saved with warnings" : "Settings saved");
                 loadConfig();
             })
-            .catch(function (err) { showSaveWarnings([err.message], "Save could not be confirmed"); })
+            .catch(function () { requireReadback("Save could not be confirmed"); })
             .finally(function () { saving = false; updateState(); });
     }
 
@@ -377,6 +384,10 @@
         updateState();
         try {
             var response = await fetch("/api/config/import", {method: "POST", body: body});
+            if (response.status >= 500) {
+                requireReadback("Import could not be confirmed");
+                return;
+            }
             var data = await response.json();
             if (!response.ok || data.status !== "ok") {
                 showSaveWarnings([extractImportError(data, "HTTP " + response.status)], "Import failed");
@@ -385,7 +396,7 @@
             showSaveWarnings([].concat(data.skipped || [], data.validation_warnings || []), "Import complete");
             loadConfig();
         } catch (error) {
-            showSaveWarnings([error.message], "Import could not be confirmed");
+            requireReadback("Import could not be confirmed");
         } finally {
             saving = false;
             updateState();
