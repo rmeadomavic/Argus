@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import configparser
 import json
+import math
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
@@ -10,6 +12,39 @@ from argus.web import app_state
 from argus.web.event_logger import events
 
 router = APIRouter()
+
+
+def _validate_updates(updates: Any) -> None:
+    """Reject values the INI reader would silently change, before any write."""
+    if not isinstance(updates, dict):
+        raise HTTPException(422, "Expected an object keyed by section name.")
+    for section, fields in updates.items():
+        if not isinstance(fields, dict):
+            raise HTTPException(422, "Each config section must be an object.")
+        for key, value in fields.items():
+            if not isinstance(value, (str, int, float)) or (
+                isinstance(value, float) and not math.isfinite(value)
+            ):
+                raise HTTPException(422, "Use text, a finite number or a boolean for each setting.")
+            if section == "dashboard" and key == "password" and not isinstance(value, str):
+                raise HTTPException(422, "The password must be text.")
+            if not isinstance(value, str):
+                continue
+            # Use the same comment and interpolation rules as the config reader.
+            parser = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
+            try:
+                if any(char in value for char in "\r\n\0"):
+                    raise ValueError
+                value.encode("utf-8")
+                parser.read_string("[check]\nvalue = " + value)
+                if parser.get("check", "value") != value:
+                    raise ValueError
+            except (ValueError, configparser.Error):
+                raise HTTPException(
+                    422,
+                    "A setting cannot be stored exactly. Check surrounding spaces, "
+                    "line breaks, percent signs and inline comments.",
+                ) from None
 
 
 @router.get("/api/config/full")
@@ -32,7 +67,11 @@ async def config_schema():
 async def config_write(request: Request):
     if not app_state.HAS_CONFIG_API:
         raise HTTPException(status_code=501, detail="Config API module not available")
-    updates = await request.json()
+    try:
+        updates = await request.json()
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(400, "Invalid settings JSON.") from None
+    _validate_updates(updates)
     write_result = app_state.write_config(updates)
     events.log("config_updated", sections=list(updates.keys()) if isinstance(updates, dict) else [])
     dash = updates.get("dashboard", {}) if isinstance(updates, dict) else {}
@@ -62,10 +101,7 @@ async def config_import(file: Annotated[UploadFile, File()]):
         raise HTTPException(status_code=400, detail="Invalid config text encoding.") from exc
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=400, detail=f"Invalid JSON in uploaded config file at line {exc.lineno}, column {exc.colno}: {exc.msg}")
-    if not isinstance(updates, dict):
-        raise HTTPException(status_code=422, detail="Invalid config payload: top-level JSON value must be an object keyed by section name.")
-    if any(not isinstance(fields, dict) for fields in updates.values()):
-        raise HTTPException(status_code=422, detail="Each config section must be an object.")
+    _validate_updates(updates)
     write_result = app_state.write_config(updates, validate_import=True)
     vr = write_result["validation"]
     if vr.errors:

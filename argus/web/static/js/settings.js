@@ -262,9 +262,13 @@
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(config)
         })
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                if (data.status !== "ok" && data.status !== "warn") {
+            .then(async function (response) {
+                var data = await response.json();
+                if (response.status === 400 || response.status === 422) {
+                    showSaveWarnings([extractImportError(data, "Check your settings.")], "Changes rejected");
+                    return;
+                }
+                if (!response.ok || (data.status !== "ok" && data.status !== "warn")) {
                     throw new Error(extractImportError(data, "Unexpected response"));
                 }
                 var warnings = [].concat(data.skipped || [], data.validation_warnings || [],

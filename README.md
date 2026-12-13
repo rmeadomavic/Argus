@@ -83,6 +83,11 @@ settings** validates the file on disk without saving the form. Imports are
 validated before replacement. Exports mask passwords, so keep an independent
 private backup if you need to recover those values.
 
+If a value would change when the INI file is read back, the dashboard rejects
+the edit and keeps the draft open. Check for surrounding whitespace, inline
+comments, line breaks or percent signs. For example, `Studio#2` works and
+`Studio #2` would lose the text after the space.
+
 The config writer uses a persistent sibling lock and same-directory temporary
 files on Linux. The service needs write access to the configuration directory.
 Use a regular config file and keep the lock file in place. A directory sync

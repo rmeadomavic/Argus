@@ -1,5 +1,6 @@
 """Exercise the settings HTTP boundary in-process, without service startup."""
 
+import json
 import secrets
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -89,6 +90,75 @@ def test_rejected_multipart_import_preserves_active_and_backup(settings):
         )
         assert response.status_code == 422
         assert response.json()["detail"]["errors"]
+        assert file_state() == before
+
+
+def post_display_name(client, endpoint, value):
+    payload = {"general": {"callsign": value}}
+    if endpoint == "full":
+        return client.post("/api/config/full", json=payload)
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    return client.post(
+        "/api/config/import",
+        files={"file": ("display.json", body, "application/json")},
+    )
+
+
+@pytest.mark.parametrize("endpoint", ["full", "import"])
+@pytest.mark.parametrize("value", ["Demo #2", " extra ", "50%", "a ; comment", "a\nb"])
+def test_lossy_display_name_is_rejected_before_write(settings, endpoint, value):
+    with TestClient(settings) as client:
+        login(client)
+        before = file_state()
+        response = post_display_name(client, endpoint, value)
+        assert response.status_code == 422
+        assert response.json()["detail"]
+        assert value.strip() not in response.text
+        assert file_state() == before
+
+
+@pytest.mark.parametrize("endpoint", ["full", "import"])
+def test_unicode_display_name_round_trips(settings, endpoint):
+    value = "Café 北#2"
+    with TestClient(settings) as client:
+        login(client)
+        response = post_display_name(client, endpoint, value)
+        assert response.status_code == 200
+        assert client.get("/api/config/full").json()["general"]["callsign"] == value
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        [],
+        {"general": []},
+        {"general": {"callsign": {"value": "Demo"}}},
+        {"general": {"callsign": ["Demo"]}},
+        {"general": {"callsign": None}},
+    ],
+    ids=["array", "section-array", "object-value", "array-value", "null-value"],
+)
+def test_invalid_save_shape_preserves_both_files(settings, payload):
+    with TestClient(settings) as client:
+        login(client)
+        before = file_state()
+        response = client.post("/api/config/full", json=payload)
+        assert response.status_code == 422
+        assert response.json()["detail"]
+        assert file_state() == before
+
+
+@pytest.mark.parametrize("body, status", [
+    (b"{", 400),
+    (b'{"general":{"callsign":NaN}}', 422),
+    (b'{"general":{"callsign":"\\ud800"}}', 422),
+])
+def test_malformed_json_does_not_modify_settings(settings, body, status):
+    with TestClient(settings) as client:
+        login(client)
+        before = file_state()
+        response = client.post("/api/config/full", content=body, headers={"Content-Type": "application/json"})
+        assert response.status_code == status
         assert file_state() == before
 
 
