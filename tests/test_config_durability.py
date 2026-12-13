@@ -154,3 +154,70 @@ def test_concurrent_edits_survive(active):
     with ThreadPoolExecutor(workers) as pool:
         list(pool.map(update, range(workers)))
     assert api.read_config()["general"] == {f"k{i}": "new" for i in range(workers)}
+
+
+def test_boolean_values_store_lowercase(active):
+    active.write_text("[tailscale]\nenabled = true\nssh = false\n", encoding="utf-8")
+    api.write_config({"tailscale": {"enabled": False, "ssh": True}})
+    saved = api.read_config()["tailscale"]
+    assert saved["enabled"] == "false"
+    assert saved["ssh"] == "true"
+
+
+def test_attempt_corrupt_recovery_sweeps_orphans_and_recovers(active, caplog):
+    orphan = active.parent / f".{active.name}.stale.tmp"
+    orphan.write_bytes(b"[partial")
+    assert api.attempt_corrupt_recovery() is True
+    assert not orphan.exists()
+    assert active.read_bytes() == ORIGINAL
+
+    # Corrupt active file -> recovers from .bak
+    api._backup_path().write_bytes(ORIGINAL)
+    active.write_bytes(b"[broken\n")
+    orphan.write_bytes(b"[another-orphan")
+    with caplog.at_level(logging.WARNING):
+        assert api.attempt_corrupt_recovery() is True
+    assert not orphan.exists()
+    assert active.read_bytes() == ORIGINAL
+    assert "backup" in caplog.text.lower()
+
+    # Corrupt active AND corrupt .bak -> falls back to .factory
+    active.write_bytes(b"\xff\xfe")
+    api._backup_path().write_bytes(b"not-an-ini")
+    factory_bytes = b"[general]\nhostname = factory-node\n"
+    api._factory_path().write_bytes(factory_bytes)
+    assert api.attempt_corrupt_recovery() is True
+    assert active.read_bytes() == factory_bytes
+
+    # All three unusable -> returns False cleanly
+    active.write_bytes(b"")
+    api._backup_path().unlink()
+    api._factory_path().write_bytes(b"")
+    assert api.attempt_corrupt_recovery() is False
+
+
+def test_non_regular_target_and_symlinks_rejected(active, tmp_path):
+    # Directory where regular config file is expected
+    dir_target = tmp_path / "dir.ini"
+    dir_target.mkdir()
+    api.set_config_path(dir_target)
+    with pytest.raises((ValueError, OSError)):
+        api.write_config(EDIT)
+
+    # Symlink guards when OS permits creating a symlink
+    api.set_config_path(active)
+    victim = tmp_path / "victim.txt"
+    victim.write_bytes(b"do-not-touch")
+    lock_path = active.with_name(active.name + ".lock")
+    try:
+        lock_path.symlink_to(victim)
+    except OSError:
+        pytest.skip("symlinks require elevated privileges on this host")
+    with pytest.raises(ValueError, match="symlink"):
+        api.write_config(EDIT)
+    lock_path.unlink()
+    active.unlink()
+    active.symlink_to(victim)
+    with pytest.raises((ValueError, OSError)):
+        api.write_config(EDIT)
+    assert victim.read_bytes() == b"do-not-touch"

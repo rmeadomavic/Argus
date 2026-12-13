@@ -107,8 +107,13 @@ def read_config_raw() -> dict[str, dict[str, str]]:
     actual secret values.
     """
     path = get_config_path()
+    if path.is_symlink():
+        raise ValueError("Refusing to read a config symlink")
+    if not path.exists():
+        return {}
     config = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
-    config.read(path, encoding="utf-8")
+    with path.open(encoding="utf-8") as current:
+        config.read_file(current)
 
     result: dict[str, dict[str, str]] = {}
     for section in config.sections():
@@ -233,6 +238,9 @@ def _merge_locked(path, updates, validate_import):
     restart_needed: list[str] = []
     skipped: list[str] = []
 
+    if path.is_symlink():
+        raise ValueError("Refusing to replace a config symlink")
+
     # Read current config
     config = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
     # ConfigParser.read silently ignores I/O failures. Never overwrite an
@@ -251,7 +259,9 @@ def _merge_locked(path, updates, validate_import):
             continue
         for key, value in fields.items():
             key = config.optionxform(key)
-            if not isinstance(value, str):
+            if isinstance(value, bool):
+                value = "true" if value else "false"
+            elif not isinstance(value, str):
                 value = str(value)
             # Skip redacted placeholder -- preserve existing value
             if value == REDACTED_VALUE and key in REDACTED_FIELDS.get(section, set()):
@@ -330,12 +340,36 @@ def restore_factory() -> bool:
 
 
 def _parseable(path: Path) -> bool:
-    cfg = configparser.ConfigParser()
+    cfg = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
     try:
+        if path.is_symlink() or not path.is_file():
+            return False
         with path.open(encoding="utf-8") as current:
             cfg.read_file(current)
         return bool(cfg.sections())
-    except (configparser.Error, UnicodeError):
+    except (configparser.Error, UnicodeError, OSError):
+        return False
+
+
+def attempt_corrupt_recovery() -> bool:
+    """Sweep orphan temp files and recover a corrupted active config from .bak or .factory."""
+    path = get_config_path()
+    if not path.parent.exists():
+        return not path.exists()
+    with _exclusive_lock(path):
+        for orphan in path.parent.glob(f".{path.name}.*.tmp"):
+            try:
+                orphan.unlink()
+            except OSError:
+                pass
+        if not path.exists() or _parseable(path):
+            return True
+        for label, source in (("backup", _backup_path()), ("factory", _factory_path())):
+            if source.exists() and _parseable(source):
+                _copy(source, path)
+                logger.warning("Recovered corrupted config %s from %s (%s)", path, label, source)
+                return True
+        logger.error("Active config %s is corrupted and no valid backup or factory file exists", path)
         return False
 
 

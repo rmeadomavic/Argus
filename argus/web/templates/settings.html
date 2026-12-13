@@ -7,14 +7,14 @@
 <div class="settings-layout">
     <!-- Section Navigation -->
     <nav class="settings-nav" id="settings-nav" role="tablist" aria-label="Settings sections">
-        <button id="settings-tab-btn-general" class="settings-nav-btn active" data-section="general" role="tab" aria-selected="true" aria-controls="settings-general" tabindex="0">General</button>
-        <button id="settings-tab-btn-lte" class="settings-nav-btn" data-section="lte" role="tab" aria-selected="false" aria-controls="settings-lte" tabindex="-1">LTE</button>
-        <button id="settings-tab-btn-gps" class="settings-nav-btn" data-section="gps" role="tab" aria-selected="false" aria-controls="settings-gps" tabindex="-1">GPS</button>
-        <button id="settings-tab-btn-kismet" class="settings-nav-btn" data-section="kismet" role="tab" aria-selected="false" aria-controls="settings-kismet" tabindex="-1">Kismet</button>
-        <button id="settings-tab-btn-dashboard" class="settings-nav-btn" data-section="dashboard" role="tab" aria-selected="false" aria-controls="settings-dashboard" tabindex="-1">Dashboard</button>
-        <button id="settings-tab-btn-tailscale" class="settings-nav-btn" data-section="tailscale" role="tab" aria-selected="false" aria-controls="settings-tailscale" tabindex="-1">Tailscale</button>
-        <button id="settings-tab-btn-pisugar" class="settings-nav-btn" data-section="pisugar" role="tab" aria-selected="false" aria-controls="settings-pisugar" tabindex="-1">PiSugar</button>
-        <button id="settings-tab-btn-wifi" class="settings-nav-btn" data-section="wifi" role="tab" aria-selected="false" aria-controls="settings-wifi" tabindex="-1">WiFi</button>
+        <button type="button" id="settings-tab-btn-general" class="settings-nav-btn active" data-section="general" role="tab" aria-selected="true" aria-controls="settings-general" tabindex="0">General</button>
+        <button type="button" id="settings-tab-btn-lte" class="settings-nav-btn" data-section="lte" role="tab" aria-selected="false" aria-controls="settings-lte" tabindex="-1">LTE</button>
+        <button type="button" id="settings-tab-btn-gps" class="settings-nav-btn" data-section="gps" role="tab" aria-selected="false" aria-controls="settings-gps" tabindex="-1">GPS</button>
+        <button type="button" id="settings-tab-btn-kismet" class="settings-nav-btn" data-section="kismet" role="tab" aria-selected="false" aria-controls="settings-kismet" tabindex="-1">Kismet</button>
+        <button type="button" id="settings-tab-btn-dashboard" class="settings-nav-btn" data-section="dashboard" role="tab" aria-selected="false" aria-controls="settings-dashboard" tabindex="-1">Dashboard</button>
+        <button type="button" id="settings-tab-btn-tailscale" class="settings-nav-btn" data-section="tailscale" role="tab" aria-selected="false" aria-controls="settings-tailscale" tabindex="-1">Tailscale</button>
+        <button type="button" id="settings-tab-btn-pisugar" class="settings-nav-btn" data-section="pisugar" role="tab" aria-selected="false" aria-controls="settings-pisugar" tabindex="-1">PiSugar</button>
+        <button type="button" id="settings-tab-btn-wifi" class="settings-nav-btn" data-section="wifi" role="tab" aria-selected="false" aria-controls="settings-wifi" tabindex="-1">WiFi</button>
     </nav>
 
     <!-- Section Content -->
@@ -24,13 +24,13 @@
             <h3>Device identity</h3>
             <div class="form-group">
                 <label for="cfg-hostname">Hostname</label>
-                <input type="text" id="cfg-hostname" placeholder="argus-pi-01">
-                <div class="form-hint">A hostname change takes effect after a restart.</div>
+                <input type="text" id="cfg-hostname" placeholder="argus-pi-01" aria-describedby="hint-hostname">
+                <div class="form-hint" id="hint-hostname">A hostname change takes effect after a restart.</div>
             </div>
             <div class="form-group">
                 <label for="cfg-callsign">Callsign</label>
-                <input type="text" id="cfg-callsign" placeholder="ALPHA-1">
-                <div class="form-hint">Name shown on the overview dashboard.</div>
+                <input type="text" id="cfg-callsign" placeholder="ALPHA-1" aria-describedby="hint-callsign">
+                <div class="form-hint" id="hint-callsign">Name shown on the overview dashboard.</div>
             </div>
         </div>
 
@@ -39,7 +39,7 @@
             <h3>LTE Configuration</h3>
             <div class="form-group">
                 <label for="cfg-apn">APN</label>
-                <input type="text" id="cfg-apn" list="apn-suggestions" placeholder="b2b.static">
+                <input type="text" id="cfg-apn" list="apn-suggestions" placeholder="b2b.static" aria-describedby="hint-apn">
                 <datalist id="apn-suggestions">
                     <option value="b2b.static" label="T-Mobile (static)">
                     <option value="fast.t-mobile.com" label="T-Mobile (dynamic)">
@@ -47,10 +47,10 @@
                     <option value="vzwinternet" label="Verizon">
                     <option value="firstnet" label="FirstNet">
                 </datalist>
-                <div class="form-hint">Access Point Name for your SIM carrier</div>
+                <div class="form-hint" id="hint-apn">Access Point Name for your SIM carrier</div>
             </div>
             <div class="inline-action">
-                <button id="btn-restart-lte" class="btn-danger">Restart LTE</button>
+                <button type="button" id="btn-restart-lte" class="btn-danger">Restart LTE</button>
                 <span class="form-hint">Restarts ModemManager and reconnects cellular</span>
             </div>
         </div>
@@ -60,8 +60,8 @@
             <h3>GPS Configuration</h3>
             <div class="form-group">
                 <label for="cfg-gps-port">GPS Serial Port</label>
-                <input type="text" id="cfg-gps-port" placeholder="/dev/ttyUSB1">
-                <div class="form-hint">NMEA serial device (usually /dev/ttyUSB1 via LTE modem)</div>
+                <input type="text" id="cfg-gps-port" placeholder="/dev/ttyUSB1" aria-describedby="hint-gps-port">
+                <div class="form-hint" id="hint-gps-port">NMEA serial device (usually /dev/ttyUSB1 via LTE modem)</div>
             </div>
             <div class="form-group">
                 <label for="cfg-gps-baud">Baud Rate</label>
@@ -96,15 +96,15 @@
             <h3>Dashboard Settings</h3>
             <div class="form-group">
                 <label for="cfg-dash-port">Dashboard Port</label>
-                <input type="number" id="cfg-dash-port" value="8080" min="1024" max="65535">
+                <input type="number" id="cfg-dash-port" value="8080" min="1" max="65535">
             </div>
             <div class="form-group">
                 <label for="cfg-dash-password">Dashboard Password</label>
-                <input type="password" id="cfg-dash-password" placeholder="(empty = no login required)">
-                <div class="form-hint">Password for browser access. Leave empty to disable login requirement.</div>
+                <input type="password" id="cfg-dash-password" placeholder="(empty = no login required)" aria-describedby="hint-dash-password">
+                <div class="form-hint" id="hint-dash-password">Password for browser access. Leave empty to disable login requirement.</div>
             </div>
             <div class="inline-action">
-                <button id="btn-logout" class="btn-secondary" onclick="window.ARGUS.logout()">Log Out</button>
+                <button type="button" id="btn-logout" class="btn-secondary" onclick="window.ARGUS.logout()">Log Out</button>
                 <span class="form-hint">End your current session</span>
             </div>
         </div>
@@ -113,9 +113,9 @@
         <div id="settings-tailscale" class="settings-section" role="tabpanel" aria-labelledby="settings-tab-btn-tailscale">
             <h3>Tailscale VPN</h3>
             <div class="toggle-row">
-                <span class="toggle-label">Enable Tailscale</span>
+                <span class="toggle-label" id="lbl-ts-enabled">Enable Tailscale</span>
                 <label class="toggle">
-                    <input type="checkbox" id="cfg-ts-enabled" checked>
+                    <input type="checkbox" id="cfg-ts-enabled" aria-labelledby="lbl-ts-enabled" checked>
                     <span class="toggle-slider"></span>
                 </label>
             </div>
@@ -125,9 +125,9 @@
         <div id="settings-pisugar" class="settings-section" role="tabpanel" aria-labelledby="settings-tab-btn-pisugar">
             <h3>PiSugar Battery</h3>
             <div class="toggle-row">
-                <span class="toggle-label">Enable battery monitoring</span>
+                <span class="toggle-label" id="lbl-pisugar-enabled">Enable battery monitoring</span>
                 <label class="toggle">
-                    <input type="checkbox" id="cfg-pisugar-enabled" checked>
+                    <input type="checkbox" id="cfg-pisugar-enabled" aria-labelledby="lbl-pisugar-enabled" checked>
                     <span class="toggle-slider"></span>
                 </label>
             </div>
@@ -148,26 +148,29 @@
                 <label for="cfg-wifi-country">Country Code</label>
                 <input type="text" id="cfg-wifi-country" value="US" maxlength="2" style="width: 80px;">
             </div>
-            <button id="btn-apply-wifi" class="btn-secondary" style="margin-top: 0.5rem;">Apply to System</button>
+            <button type="button" id="btn-apply-wifi" class="btn-secondary" style="margin-top: 0.5rem;">Apply to System</button>
         </div>
     </div>
 </div>
 
-<div id="settings-save-warnings" role="status" hidden></div>
+<div id="settings-save-warnings" role="status" aria-live="polite" hidden></div>
 <div class="settings-actions">
-    <button id="btn-settings-apply" class="btn-primary" disabled>Save changes</button>
-    <button id="btn-settings-reset" class="btn-secondary">Reload</button>
+    <button type="button" id="btn-settings-apply" class="btn-primary" disabled>Save changes</button>
+    <button type="button" id="btn-settings-reset" class="btn-secondary">Reload</button>
 </div>
 <div class="settings-tools">
     <div><h3>Saved configuration</h3><p>Exports hide passwords. Checking saved settings leaves the file unchanged.</p></div>
     <div class="config-io-buttons">
-        <button id="btn-config-check" class="btn-secondary">Check saved settings</button>
-        <button id="btn-config-export" class="btn-secondary">Export JSON</button>
-        <button id="btn-config-import" class="btn-secondary">Import JSON</button>
+        <button type="button" id="btn-config-check" class="btn-secondary">Check saved settings</button>
+        <button type="button" id="btn-config-export" class="btn-secondary">Export JSON</button>
+        <button type="button" id="btn-config-import" class="btn-secondary">Import JSON</button>
     </div>
 </div>
 <details class="settings-recovery">
-    <summary>Reset to factory defaults</summary>
-    <p>This replaces the current configuration and discards unsaved edits.</p>
-    <button id="btn-factory-reset" class="btn-danger">Reset device settings</button>
+    <summary>Restore backup or reset defaults</summary>
+    <p>Restore the previous saved backup or replace the active configuration with factory defaults.</p>
+    <div class="config-io-buttons">
+        <button type="button" id="btn-restore-backup" class="btn-secondary">Restore previous backup</button>
+        <button type="button" id="btn-factory-reset" class="btn-danger">Reset device settings</button>
+    </div>
 </details>

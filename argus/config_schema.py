@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import configparser
 import logging
+import math
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -52,7 +54,7 @@ class ValidationResult:
 
 # ---------------------------------------------------------------------------
 # Schema definition -- every config key with type, range, and description.
-# Descriptions are written for soldiers, not sysadmins.
+# Descriptions are written in plain language for operators.
 # ---------------------------------------------------------------------------
 
 SCHEMA: dict[str, dict[str, FieldSpec]] = {
@@ -271,6 +273,126 @@ SCHEMA: dict[str, dict[str, FieldSpec]] = {
 }
 
 
+def _validate_field_value(
+    section: str, key: str, raw_value: Any, spec: FieldSpec
+) -> str | None:
+    """Validate one field value against its FieldSpec. Returns an error string or None."""
+    if isinstance(raw_value, bool) and spec.type != FieldType.BOOL:
+        return f"[{section}] {key} cannot be a boolean value."
+
+    if isinstance(raw_value, bool):
+        raw = "true" if raw_value else "false"
+    elif isinstance(raw_value, str):
+        raw = raw_value.strip()
+    else:
+        raw = str(raw_value).strip()
+
+    if not raw and not spec.required:
+        return None
+    if not raw and spec.required:
+        return (
+            f"[{section}] '{key}' is blank but it must have a value "
+            f"-- {spec.description}"
+        )
+
+    try:
+        if spec.type == FieldType.BOOL:
+            if raw.lower() not in (
+                "true", "false", "yes", "no", "1", "0", "on", "off",
+            ):
+                return (
+                    f"[{section}] {key} should be true or false, "
+                    f'but it says "{raw}".'
+                )
+
+        elif spec.type == FieldType.INT:
+            val = int(raw)
+            if spec.min_val is not None and val < spec.min_val:
+                return (
+                    f"[{section}] {key} must be at least "
+                    f"{int(spec.min_val)}, but it is set to {val}."
+                )
+            if spec.max_val is not None and val > spec.max_val:
+                return (
+                    f"[{section}] {key} must be at most "
+                    f"{int(spec.max_val)}, but it is set to {val}."
+                )
+
+        elif spec.type == FieldType.FLOAT:
+            val = float(raw)
+            if not math.isfinite(val):
+                raise ValueError("non-finite float")
+            if spec.min_val is not None and val < spec.min_val:
+                return (
+                    f"[{section}] {key} must be at least "
+                    f"{spec.min_val}, but it is set to {val}."
+                )
+            if spec.max_val is not None and val > spec.max_val:
+                return (
+                    f"[{section}] {key} must be at most "
+                    f"{spec.max_val}, but it is set to {val}."
+                )
+
+        elif spec.type == FieldType.ENUM:
+            if spec.choices and raw.lower() not in [
+                c.lower() for c in spec.choices
+            ]:
+                return (
+                    f"[{section}] {key} must be one of "
+                    f'{spec.choices}, but it says "{raw}".'
+                )
+
+        elif spec.type == FieldType.STRING:
+            if section == "wifi" and key == "country_code":
+                if not re.fullmatch(r"[A-Za-z]{2}", raw):
+                    return (
+                        f"[wifi] country_code must be a 2-letter ISO 3166 code "
+                        f'(e.g. US), but it says "{raw}".'
+                    )
+
+    except ValueError:
+        if spec.type == FieldType.INT:
+            return (
+                f"[{section}] {key} must be a whole number, "
+                f'but it says "{raw}".'
+            )
+        if spec.type == FieldType.FLOAT:
+            return (
+                f"[{section}] {key} must be a finite number, "
+                f'but it says "{raw}".'
+            )
+        return f'[{section}] {key} has an invalid value: "{raw}".'
+
+    return None
+
+
+def validate_updates(
+    updates: dict[str, dict[str, Any]],
+    redacted_fields: dict[str, set[str]] | None = None,
+    redacted_value: str = "***",
+) -> list[str]:
+    """Validate partial config updates against SCHEMA before writing to disk."""
+    errors: list[str] = []
+    redacted = redacted_fields or {}
+    for section, fields in updates.items():
+        if not isinstance(fields, dict):
+            continue
+        schema_fields = SCHEMA.get(section)
+        if not schema_fields:
+            continue
+        for raw_key, value in fields.items():
+            key = raw_key.lower() if isinstance(raw_key, str) else str(raw_key)
+            if value == redacted_value and key in redacted.get(section, set()):
+                continue
+            spec = schema_fields.get(key)
+            if spec is None:
+                continue
+            err = _validate_field_value(section, key, value, spec)
+            if err is not None:
+                errors.append(err)
+    return errors
+
+
 def validate(config_path: str | Path) -> ValidationResult:
     """Validate an Argus config file against the schema.
 
@@ -288,8 +410,9 @@ def validate(config_path: str | Path) -> ValidationResult:
 
     cfg = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
     try:
-        cfg.read(path)
-    except configparser.Error as exc:
+        with path.open(encoding="utf-8") as handle:
+            cfg.read_file(handle)
+    except (configparser.Error, UnicodeError, OSError) as exc:
         result.errors.append(
             f"Config file is malformed and cannot be read: {exc}. "
             "Try restoring from the factory file."
@@ -327,80 +450,9 @@ def validate(config_path: str | Path) -> ValidationResult:
                     )
                 continue
 
-            raw = cfg.get(section, key).strip()
-
-            # Empty values are fine for optional fields
-            if not raw and not spec.required:
-                continue
-            if not raw and spec.required:
-                result.errors.append(
-                    f"[{section}] '{key}' is blank but it must have a value "
-                    f"-- {spec.description}"
-                )
-                continue
-
-            # --- Type validation ---
-            try:
-                if spec.type == FieldType.BOOL:
-                    if raw.lower() not in (
-                        "true", "false", "yes", "no", "1", "0", "on", "off",
-                    ):
-                        result.errors.append(
-                            f"[{section}] {key} should be true or false, "
-                            f'but it says "{raw}".'
-                        )
-
-                elif spec.type == FieldType.INT:
-                    val = int(raw)
-                    if spec.min_val is not None and val < spec.min_val:
-                        result.errors.append(
-                            f"[{section}] {key} must be at least "
-                            f"{int(spec.min_val)}, but it is set to {val}."
-                        )
-                    if spec.max_val is not None and val > spec.max_val:
-                        result.errors.append(
-                            f"[{section}] {key} must be at most "
-                            f"{int(spec.max_val)}, but it is set to {val}."
-                        )
-
-                elif spec.type == FieldType.FLOAT:
-                    val = float(raw)
-                    if spec.min_val is not None and val < spec.min_val:
-                        result.errors.append(
-                            f"[{section}] {key} must be at least "
-                            f"{spec.min_val}, but it is set to {val}."
-                        )
-                    if spec.max_val is not None and val > spec.max_val:
-                        result.errors.append(
-                            f"[{section}] {key} must be at most "
-                            f"{spec.max_val}, but it is set to {val}."
-                        )
-
-                elif spec.type == FieldType.ENUM:
-                    if spec.choices and raw.lower() not in [
-                        c.lower() for c in spec.choices
-                    ]:
-                        result.errors.append(
-                            f"[{section}] {key} must be one of "
-                            f'{spec.choices}, but it says "{raw}".'
-                        )
-
-            except ValueError:
-                if spec.type == FieldType.INT:
-                    result.errors.append(
-                        f"[{section}] {key} must be a whole number, "
-                        f'but it says "{raw}".'
-                    )
-                elif spec.type == FieldType.FLOAT:
-                    result.errors.append(
-                        f"[{section}] {key} must be a number, "
-                        f'but it says "{raw}".'
-                    )
-                else:
-                    result.errors.append(
-                        f"[{section}] {key} has an invalid value: "
-                        f'"{raw}".'
-                    )
+            err = _validate_field_value(section, key, cfg.get(section, key), spec)
+            if err is not None:
+                result.errors.append(err)
 
         # Warn on unknown keys (typo detection)
         for key in cfg.options(section):

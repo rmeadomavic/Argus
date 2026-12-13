@@ -6,6 +6,7 @@ import collections
 import json
 import logging
 import logging.handlers
+import os
 import time
 from pathlib import Path
 
@@ -74,26 +75,35 @@ def setup_logging(level: int = logging.INFO) -> None:
     root = logging.getLogger()
     root.setLevel(level)
 
-    # Clear any existing handlers (prevents double-logging on reload)
-    root.handlers.clear()
+    # Remove only prior Argus handlers so test capture handlers (e.g. pytest caplog) survive.
+    for handler in list(root.handlers):
+        if getattr(handler, "_argus_handler", False) or handler is ring_handler:
+            if isinstance(handler, logging.FileHandler):
+                handler.close()
+            root.removeHandler(handler)
 
     # Console handler (for journalctl / systemd)
     console = logging.StreamHandler()
+    console._argus_handler = True  # type: ignore[attr-defined]
     console.setFormatter(_ConsoleFormatter())
     console.setLevel(level)
     root.addHandler(console)
 
-    # Rotating file handler
-    try:
-        LOG_DIR.mkdir(parents=True, exist_ok=True)
-        file_handler = logging.handlers.RotatingFileHandler(
-            str(LOG_FILE), maxBytes=MAX_BYTES, backupCount=BACKUP_COUNT,
-        )
-        file_handler.setFormatter(_JSONFormatter())
-        file_handler.setLevel(level)
-        root.addHandler(file_handler)
-    except OSError:
-        logging.warning(f"Cannot write to {LOG_DIR}, file logging disabled")
+    # Rotating file handler (override via ARGUS_LOG_DIR; set empty string to disable file sink)
+    env_log_dir = os.environ.get("ARGUS_LOG_DIR")
+    target_dir = None if env_log_dir == "" else Path(env_log_dir) if env_log_dir else LOG_DIR
+    if target_dir is not None:
+        try:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            file_handler = logging.handlers.RotatingFileHandler(
+                str(target_dir / "dashboard.log"), maxBytes=MAX_BYTES, backupCount=BACKUP_COUNT,
+            )
+            file_handler._argus_handler = True  # type: ignore[attr-defined]
+            file_handler.setFormatter(_JSONFormatter())
+            file_handler.setLevel(level)
+            root.addHandler(file_handler)
+        except OSError:
+            logging.warning(f"Cannot write to {target_dir}, file logging disabled")
 
     # Ring buffer handler (for /api/logs)
     ring_handler.setFormatter(_ConsoleFormatter())

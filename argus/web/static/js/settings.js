@@ -4,8 +4,8 @@
     "use strict";
 
     var activeSection = "general";
-    var KISMET_PORT_MIN = 1;
-    var KISMET_PORT_MAX = 65535;
+    var PORT_MIN = 1;
+    var PORT_MAX = 65535;
     var schema = null;
     var baseline = null;
     var loading = false;
@@ -34,14 +34,15 @@
         document.getElementById("btn-settings-apply").disabled = busy || needsReadback || !dirty;
         document.querySelectorAll("#tab-settings .settings-content input, #tab-settings .settings-content select, #btn-apply-wifi")
             .forEach(function (el) { el.disabled = busy || needsReadback || !baseline; });
-        ["btn-settings-reset", "btn-config-import", "btn-factory-reset"].forEach(function (id) {
-            document.getElementById(id).disabled = busy || (needsReadback && id !== "btn-settings-reset");
+        ["btn-settings-reset", "btn-config-import", "btn-restore-backup", "btn-factory-reset"].forEach(function (id) {
+            var el = document.getElementById(id);
+            if (el) el.disabled = busy || (needsReadback && id !== "btn-settings-reset");
         });
     }
 
     function requireReadback(title) {
         needsReadback = true;
-        showSaveWarnings(["The file may have changed. Copy any pending edits, then reload before retrying."], title);
+        showSaveWarnings(["The file may have changed. Copy any pending edits, then reload before retrying."], title, "alert");
     }
 
     // Merged behavior: preserve Kismet port bounds while using schema-driven field mappings.
@@ -169,12 +170,16 @@
             });
     }
 
-    function showSaveWarnings(items, title) {
+    function showSaveWarnings(items, title, roleOverride) {
         var box = document.getElementById("settings-save-warnings");
         box.replaceChildren();
         box.hidden = !items.length && !title;
         if (box.hidden) return;
-        box.dataset.level = items.length ? "warn" : "ok";
+        var isWarn = items.length > 0;
+        box.dataset.level = isWarn ? "warn" : "ok";
+        var role = roleOverride || (isWarn ? "alert" : "status");
+        box.setAttribute("role", role);
+        box.setAttribute("aria-live", role === "alert" ? "assertive" : "polite");
         var heading = document.createElement("strong");
         heading.textContent = title || "Review these settings";
         box.appendChild(heading);
@@ -208,7 +213,8 @@
             if (val === undefined || val === null) return;
 
             if (el.type === "checkbox") {
-                el.checked = (val === true || val === "true" || val === "1");
+                var normalized = String(val).trim().toLowerCase();
+                el.checked = (val === true || normalized === "true" || normalized === "1" || normalized === "yes" || normalized === "on");
             } else {
                 el.value = val;
             }
@@ -233,31 +239,52 @@
         return config;
     }
 
-    function validateKismetPort(config) {
-        if (!config || !config.kismet) return null;
-        var portRaw = config.kismet.port;
-        if (portRaw === undefined || portRaw === null || portRaw === "") return null;
-
-        var port = Number(portRaw);
-        if (!Number.isInteger(port) || port < KISMET_PORT_MIN || port > KISMET_PORT_MAX) {
-            return "Kismet port must be an integer between " + KISMET_PORT_MIN + " and " + KISMET_PORT_MAX + ".";
+    function validateDraft(config) {
+        var errors = [];
+        if (!config) return errors;
+        if (config.general) {
+            if (config.general.hostname !== undefined && !String(config.general.hostname).trim()) {
+                errors.push("Hostname cannot be blank.");
+            }
+            if (config.general.callsign !== undefined && !String(config.general.callsign).trim()) {
+                errors.push("Callsign cannot be blank.");
+            }
         }
-        return null;
+        [["kismet", "port", "Kismet port"], ["dashboard", "port", "Dashboard port"]].forEach(function (entry) {
+            var sec = config[entry[0]];
+            if (!sec || sec[entry[1]] === undefined || sec[entry[1]] === null) return;
+            var raw = String(sec[entry[1]]).trim();
+            var port = Number(raw);
+            if (!raw || !Number.isInteger(port) || port < PORT_MIN || port > PORT_MAX) {
+                errors.push(entry[2] + " must be an integer between " + PORT_MIN + " and " + PORT_MAX + ".");
+            }
+        });
+        if (config.wifi && config.wifi.country_code !== undefined) {
+            var cc = String(config.wifi.country_code).trim();
+            if (cc && !/^[A-Za-z]{2}$/.test(cc)) {
+                errors.push("WiFi country code must be a 2-letter ISO code (e.g. US).");
+            }
+        }
+        return errors;
     }
 
     // ── Apply Config ────────────────────────────────────────
 
-    function applyConfig() {
+    function saveChanges(onSaved) {
         var config = changes();
-        var kismetError = validateKismetPort(config);
-        if (kismetError) {
-            window.ARGUS.showToast(kismetError, "error");
-            return;
+        var draftErrors = validateDraft(config);
+        if (draftErrors.length) {
+            showSaveWarnings(draftErrors, "Changes rejected", "alert");
+            return Promise.resolve(false);
+        }
+        if (!Object.keys(config).length) {
+            if (onSaved) onSaved();
+            return Promise.resolve(true);
         }
 
         saving = true;
         updateState();
-        fetch("/api/config/full", {
+        return fetch("/api/config/full", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(config)
@@ -265,8 +292,8 @@
             .then(async function (response) {
                 var data = await response.json();
                 if (response.status === 400 || response.status === 422) {
-                    showSaveWarnings([extractImportError(data, "Check your settings.")], "Changes rejected");
-                    return;
+                    showSaveWarnings([extractImportError(data, "Check your settings.")], "Changes rejected", "alert");
+                    return false;
                 }
                 if (!response.ok || (data.status !== "ok" && data.status !== "warn")) {
                     throw new Error(extractImportError(data, "Unexpected response"));
@@ -276,29 +303,63 @@
                 if (data.restart_required && data.restart_required.length) {
                     warnings.push("Restart required for " + data.restart_required.join(", "));
                 }
-                showSaveWarnings(warnings, warnings.length ? "Saved with warnings" : "Settings saved");
+                showSaveWarnings(warnings, warnings.length ? "Saved with warnings" : "Settings saved", warnings.length ? "alert" : "status");
                 loadConfig();
+                if (onSaved) onSaved();
+                return true;
             })
-            .catch(function () { requireReadback("Save could not be confirmed"); })
+            .catch(function () {
+                requireReadback("Save could not be confirmed");
+                return false;
+            })
             .finally(function () { saving = false; updateState(); });
     }
 
-    function factoryReset() {
-        if (!window.confirm("Factory reset all configuration? This cannot be undone.")) return;
+    function applyConfig() {
+        saveChanges();
+    }
 
-        fetch("/api/config/factory-reset", { method: "POST" })
-            .then(function (r) { return r.json(); })
-            .then(function (data) {
-                if (data.status === "ok" || data.ok || data.success) {
-                    window.ARGUS.showToast("Factory reset complete", "success");
-                    loadConfig();
-                } else {
-                    window.ARGUS.showToast("Factory reset failed", "error");
-                }
-            })
-            .catch(function (err) {
-                window.ARGUS.showToast("Factory reset failed: " + err.message, "error");
-            });
+    async function runRecovery(endpoint, confirmText, successTitle, ambiguousTitle) {
+        if (!window.confirm(confirmText)) return;
+        saving = true;
+        updateState();
+        try {
+            var response = await fetch(endpoint, { method: "POST" });
+            if (response.status >= 500) {
+                requireReadback(ambiguousTitle);
+                return;
+            }
+            var data = await response.json();
+            if (!response.ok || (data.status !== "ok" && !data.ok && !data.success)) {
+                showSaveWarnings([extractImportError(data, "HTTP " + response.status)], "Recovery failed", "alert");
+                return;
+            }
+            showSaveWarnings([], successTitle, "status");
+            loadConfig();
+        } catch (err) {
+            requireReadback(ambiguousTitle);
+        } finally {
+            saving = false;
+            updateState();
+        }
+    }
+
+    function restoreBackup() {
+        runRecovery(
+            "/api/config/restore-backup",
+            "Restore the previous saved backup? Unsaved edits will be discarded.",
+            "Restored previous backup",
+            "Backup restore could not be confirmed"
+        );
+    }
+
+    function factoryReset() {
+        runRecovery(
+            "/api/config/factory-reset",
+            "Factory reset all configuration? This cannot be undone.",
+            "Factory defaults restored",
+            "Factory reset could not be confirmed"
+        );
     }
 
     function applyWifi() {
@@ -442,6 +503,9 @@
             loadConfig();
         });
 
+        var restoreBtn = document.getElementById("btn-restore-backup");
+        if (restoreBtn) restoreBtn.addEventListener("click", restoreBackup);
+
         var factoryBtn = document.getElementById("btn-factory-reset");
         if (factoryBtn) factoryBtn.addEventListener("click", factoryReset);
 
@@ -458,25 +522,10 @@
 
         var wifiBtn = document.getElementById("btn-apply-wifi");
         if (wifiBtn) wifiBtn.addEventListener("click", function () {
-            // Save config first, then apply WiFi only on success
-            var config = collectConfig();
-            fetch("/api/config/full", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(config)
-            })
-                .then(function (r) { return r.json(); })
-                .then(function (data) {
-                    if (data.status === "ok" || data.ok || data.success) {
-                        window.ARGUS.showToast("Config saved, applying WiFi...", "info");
-                        setTimeout(applyWifi, 500);
-                    } else {
-                        window.ARGUS.showToast("Config save failed — WiFi not applied", "error");
-                    }
-                })
-                .catch(function (err) {
-                    window.ARGUS.showToast("Config save failed: " + err.message, "error");
-                });
+            if (needsReadback || loading || saving) return;
+            saveChanges(function () {
+                setTimeout(applyWifi, 250);
+            });
         });
 
         // Load config when settings tab is activated

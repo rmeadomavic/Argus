@@ -51,7 +51,13 @@ def _validate_updates(updates: Any) -> None:
 async def config_read():
     if not app_state.HAS_CONFIG_API:
         raise HTTPException(status_code=501, detail="Config API module not available")
-    return app_state.read_config()
+    try:
+        return app_state.read_config()
+    except (configparser.Error, UnicodeError, OSError):
+        raise HTTPException(
+            status_code=422,
+            detail="Saved configuration is unreadable. Restore from backup or reset to factory defaults.",
+        ) from None
 
 
 @router.get("/api/config/schema")
@@ -72,6 +78,15 @@ async def config_write(request: Request):
     except (UnicodeDecodeError, json.JSONDecodeError):
         raise HTTPException(400, "Invalid settings JSON.") from None
     _validate_updates(updates)
+    from argus.config_api import REDACTED_FIELDS
+    from argus.config_schema import validate, validate_updates
+
+    schema_errors = validate_updates(updates, REDACTED_FIELDS, app_state.REDACTED_VALUE)
+    if schema_errors:
+        raise HTTPException(
+            status_code=422,
+            detail={"message": "Settings failed schema validation.", "errors": schema_errors},
+        )
     write_result = app_state.write_config(updates)
     events.log("config_updated", sections=list(updates.keys()) if isinstance(updates, dict) else [])
     dash = updates.get("dashboard", {}) if isinstance(updates, dict) else {}
@@ -79,7 +94,6 @@ async def config_write(request: Request):
         pw = dash["password"]
         if pw and pw != app_state.REDACTED_VALUE:
             app_state.configure_web_password(pw, app_state.session_timeout_sec // 60)
-    from argus.config_schema import validate
     vr = validate(str(app_state.get_config_path()))
     result: dict[str, Any] = {"status": "ok", "restart_required": write_result.get("restart_required", []), "skipped": write_result.get("skipped", [])}
     if vr.errors:
@@ -114,7 +128,15 @@ async def config_import(file: Annotated[UploadFile, File()]):
 
 @router.get("/api/config/export")
 async def config_export():
-    cfg = app_state.read_config()
+    if not app_state.HAS_CONFIG_API:
+        raise HTTPException(status_code=501, detail="Config API module not available")
+    try:
+        cfg = app_state.read_config()
+    except (configparser.Error, UnicodeError, OSError):
+        raise HTTPException(
+            status_code=422,
+            detail="Saved configuration is unreadable. Restore from backup or reset to factory defaults.",
+        ) from None
     return Response(content=json.dumps(cfg, indent=2), media_type="application/json", headers={"Content-Disposition": "attachment; filename=argus-config.json"})
 
 

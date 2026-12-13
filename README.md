@@ -83,22 +83,31 @@ settings** validates the file on disk without saving the form. Imports are
 validated before replacement. Exports mask passwords, so keep an independent
 private backup if you need to recover those values.
 
-If a value would change when the INI file is read back, the dashboard rejects
-the edit and keeps the draft open. Check for surrounding whitespace, inline
-comments, line breaks or percent signs. For example, `Studio#2` works and
-`Studio #2` would lose the text after the space.
+If a value would change when the INI file is read back, or if an edited setting
+violates the schema (such as a blank hostname or an out-of-range port), the
+dashboard rejects the edit before touching the active file or backup and keeps
+the draft open. Check for surrounding whitespace, inline comments, line breaks
+or percent signs. For example, `Studio#2` works and `Studio #2` would lose the
+text after the space.
 
 The config writer uses a persistent sibling lock and same-directory temporary
-files on Linux. The service needs write access to the configuration directory.
-Use a regular config file and keep the lock file in place. A directory sync
-failure after replacement can leave the new file visible. If the dashboard
-cannot confirm a save or import, copy pending edits and reload before retrying.
+files on Linux, rejecting symlinks on both the lock and active path before
+reading or writing. The service needs write access to the configuration
+directory. Use a regular config file and keep the lock file in place. At boot,
+`attempt_corrupt_recovery()` sweeps stale temporary files and restores a
+corrupted active config from `.bak` or `.factory`. A directory sync failure
+after replacement can leave the new file visible. If the dashboard cannot
+confirm a save, import, or recovery action, copy pending edits and reload before
+retrying. Use **Restore backup or reset defaults** to roll back to `.bak` or
+factory defaults.
 
-For Windows development, install the Windows dependencies from
-`requirements-test.txt` and run `python -m pytest -q`. The writer uses a
-Windows byte-range lock, copies the active file's access rules and restricts
-backups to the owner. Windows flushes file contents before replacement.
-Directory sync after replacement is available on Linux only.
+For Windows development, install the dependencies from `requirements-test.txt`
+(or `requirements.lock`, which includes `pywin32` for Windows) and run
+`python -m pytest -q`. Tests isolate `ARGUS_LOG_DIR` into temporary directories
+automatically so `/opt/argus/logs` is never touched during test runs. The writer
+uses a Windows byte-range lock, copies the active file's access rules and
+restricts backups to the owner. Windows flushes file contents before
+replacement. Directory sync after replacement is available on Linux only.
 
 ## Dashboard
 

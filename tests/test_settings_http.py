@@ -188,3 +188,63 @@ def test_concurrent_sessions_keep_both_edits(settings, monkeypatch):
                 assert response.json()["skipped"] == []
         saved = first.get("/api/config/full").json()["general"]
         assert edits.items() <= saved.items()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"dashboard": {"port": "70000"}},
+        {"kismet": {"port": 0}},
+        {"gps": {"serial_baud": "not-an-int"}},
+        {"general": {"hostname": ""}},
+        {"general": {"callsign": ""}},
+        {"tailscale": {"enabled": "maybe"}},
+        {"wifi": {"country_code": "123"}},
+        {"general": {"hostname": True}},
+    ],
+)
+def test_schema_invalid_save_rejected_before_write(settings, payload):
+    with TestClient(settings) as client:
+        login(client)
+        before = file_state()
+        response = client.post("/api/config/full", json=payload)
+        assert response.status_code == 422
+        assert response.json()["detail"]["errors"]
+        assert file_state() == before
+
+
+def test_boolean_json_save_round_trips_lowercase(settings):
+    with TestClient(settings) as client:
+        login(client)
+        response = client.post("/api/config/full", json={"tailscale": {"enabled": False}})
+        assert response.status_code == 200
+        assert client.get("/api/config/full").json()["tailscale"]["enabled"] == "false"
+        response = client.post("/api/config/full", json={"tailscale": {"enabled": True}})
+        assert response.status_code == 200
+        assert client.get("/api/config/full").json()["tailscale"]["enabled"] == "true"
+
+
+def test_corrupt_active_config_reports_422_and_recovers_via_restore_backup(settings):
+    with TestClient(settings) as client:
+        login(client)
+        config_api.get_config_path().write_bytes(b"[broken\n")
+        for route in ("/api/config/full", "/api/config/export"):
+            resp = client.get(route)
+            assert resp.status_code == 422
+            assert "Restore from backup" in resp.json()["detail"]
+        restored = client.post("/api/config/restore-backup")
+        assert restored.status_code == 200
+        assert client.get("/api/config/full").json()["general"]["hostname"] == "prior"
+
+
+def test_auth_lockout_and_logout_lifecycle(settings):
+    with TestClient(settings) as client:
+        for _ in range(app_state.AUTH_MAX_FAILURES):
+            resp = client.post("/api/login", json={"password": "wrong-password"})
+            assert resp.status_code == 401
+        locked = client.post("/api/login", json={"password": app_state.web_password})
+        assert locked.status_code == 429
+        app_state.auth_failures.clear()
+        login(client)
+        assert client.post("/api/logout").status_code == 200
+        assert client.get("/api/config/full").status_code == 401
