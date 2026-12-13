@@ -45,3 +45,6 @@ Thumbs.db
 /tmp/
 *.tmp
 docs/guides/PROMPTS.pdf
+
+# Persistent advisory lock for config transactions
+config/argus.ini.lock

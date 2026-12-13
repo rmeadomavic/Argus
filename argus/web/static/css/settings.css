@@ -230,3 +230,61 @@
         flex-direction: column;
     }
 }
+
+/* Keep editing, read-only checks and destructive actions visually separate. */
+#tab-settings {
+    max-width: 1080px;
+    margin: 0 auto;
+    font: 15px/1.45 system-ui, sans-serif;
+    --text-secondary: #bcc5bf;
+    --text-dim: #a4afa8;
+    --card-border: #343b37;
+    --bg-panel-gradient: #191e1c;
+    --bg-sidebar: #141816;
+    --bg-input: #0f1311;
+}
+.settings-heading, .settings-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin: 12px 0 22px;
+}
+.settings-heading h2 { font-size: 28px; letter-spacing: -.04em; }
+#settings-state { font-size: 13px; color: #c6e5ad; background: #233121; border-radius: 16px; padding: 5px 13px; }
+#tab-settings .settings-layout { min-height: auto; gap: 16px; }
+#tab-settings .settings-content { padding: clamp(18px,3vw,32px); }
+#tab-settings .settings-section h3 { font: 600 20px system-ui; padding-bottom: 17px; }
+#tab-settings .settings-nav { padding: 8px; }
+#tab-settings button, #tab-settings label:not(.toggle) {
+    font: 550 14px/1.4 system-ui;
+    text-transform: none;
+    letter-spacing: normal;
+}
+#tab-settings button { min-height: 42px; padding: 9px 14px; border-radius: 7px; }
+#tab-settings .settings-nav-btn.active, #tab-settings .btn-primary:not(:disabled) {
+    background: #c1e7a4; color: #15240e; border-color: transparent;
+}
+#tab-settings button:disabled { opacity: .55; cursor: default; }
+#tab-settings :focus-visible { outline: 2px solid #abd593; outline-offset: 3px; }
+#tab-settings .form-group { margin: 20px 0; max-width: 600px; }
+#tab-settings .form-group :is(input,select) { min-height: 44px; font-size: 16px; padding: 8px 12px; }
+#tab-settings .form-hint, .settings-tools p, .settings-recovery p { font-size: 13px; color: #a4afa8; margin-top: 6px; }
+#tab-settings .settings-actions { flex-direction: row; margin: 16px 0 24px; padding: 0; border: none; }
+.settings-tools { border-block: 1px solid #313735; padding: 20px 0; }
+.settings-tools h3 { font: 600 16px system-ui; }
+#tab-settings .config-io-buttons { flex-wrap: wrap; margin: 0; }
+#tab-settings .btn-secondary { background: #1c231f; border: 1px solid #414b44; color: #e4ede6; }
+#tab-settings .btn-secondary:hover { background: #303d35; }
+.settings-recovery summary { color: #ffb5ac; cursor: pointer; font-size: 14px; }
+.settings-recovery p { margin-bottom: 12px; }
+#settings-save-warnings { margin-top: 14px; padding: 14px 18px; background: #322719; color: #ffdaa2; border-radius: 8px; overflow-wrap: anywhere; }
+#settings-save-warnings[data-level=ok] { color: #c1e7a4; background: #1a291c; }
+@media (max-width: 600px) {
+    .settings-heading h2 { font-size: 23px; }
+    #tab-settings .settings-nav { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); }
+    #tab-settings .settings-nav-btn { padding: 6px 2px; text-align: center; font-size: 13px; }
+    #tab-settings .config-io-buttons { width: 100%; }
+    #tab-settings .config-io-buttons button { flex: 1 0 auto; }
+}

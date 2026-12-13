@@ -1,0 +1,51 @@
+* { box-sizing: border-box; }
+body {
+    --accent: #c1e7a4;
+    color-scheme: dark;
+    background-color: #0d1213;
+    background-image: radial-gradient(ellipse at 50% 0%, #33492277, transparent 70%),
+                      radial-gradient(#293033 1px,transparent 1px);
+    background-size: auto, 24px 24px;
+    font: 16px/1.5 system-ui, sans-serif;
+    color: #f4f7f6;
+    min-height: 100vh;
+    min-height: 100svh;
+    margin: 0;
+    padding: 24px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+}
+main {
+    width: min(100%, 430px);
+    padding: clamp(24px, 5vw, 38px);
+    background: #171e20;
+    border: 1px solid #354144;
+    border-radius: 18px;
+    box-shadow: 0 22px 56px #0005;
+}
+.brand { display: flex; align-items: center; gap: 12px; color: var(--accent); font-weight: 700; }
+.brand, footer { text-transform: uppercase; font-size: 13px; letter-spacing: .15em; }
+.brand span {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: repeating-linear-gradient(115deg,var(--accent) 0 4px,transparent 4px 8px);
+}
+h1 { font-size: 34px; letter-spacing: -.04em; margin: 28px 0 0; }
+p { color: #b6c2c4; margin: 4px 0 24px; font-size: 15px; }
+label { display: block; font-size: 14px; font-weight: 550; margin-bottom: 8px; }
+.field { display: flex; background: #0c1315; border: 1px solid #455154; border-radius: 9px; }
+.field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px #a7edc115; }
+input, button { min-height: 48px; font: inherit; color: inherit; background: none; border: none; border-radius: 8px; }
+input { width: 100%; min-width: 0; outline: none; padding: 0 14px; }
+button { font-weight: 600; cursor: pointer; }
+#reveal { font-size: 14px; color: var(--accent); padding: 0 16px; }
+.submit { width: 100%; color: #101e1a; background-color: var(--accent); margin-top: 24px; }
+button:focus-visible { outline: 3px solid white; outline-offset: 2px; }
+button:disabled { opacity: .6; cursor: wait; }
+button:hover { filter: brightness(1.09); }
+.login-error { color: #ffaea7; font-size: 14px; overflow-wrap: anywhere; }
+.login-error:not(:empty) { margin-top: 14px; }
+footer { margin-top: 26px; font-size: 11px; color: #a5b0b1; }

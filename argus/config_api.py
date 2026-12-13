@@ -10,7 +10,10 @@ import configparser
 import fcntl
 import logging
 import os
-import shutil
+import stat
+import tempfile
+from contextlib import contextmanager
+from io import StringIO
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +48,7 @@ RESTART_REQUIRED_FIELDS: dict[str, set[str]] = {
 # Path helpers
 # ---------------------------------------------------------------------------
 
+
 def set_config_path(path: Path | str) -> None:
     """Set the argus.ini path (called at startup)."""
     global _config_path
@@ -70,15 +74,16 @@ def _factory_path() -> Path:
 # Read
 # ---------------------------------------------------------------------------
 
+
 def read_config() -> dict[str, dict[str, str]]:
     """Read argus.ini and return as nested dict. Redacts sensitive fields."""
     result = read_config_raw()
 
     # Redact sensitive fields
-    for section in REDACTED_FIELDS:
+    for section, fields in REDACTED_FIELDS.items():
         if section not in result:
             continue
-        for fld in REDACTED_FIELDS[section]:
+        for fld in fields:
             if fld in result[section] and result[section][fld]:
                 result[section][fld] = REDACTED_VALUE
 
@@ -106,18 +111,84 @@ def read_config_raw() -> dict[str, dict[str, str]]:
 # Write
 # ---------------------------------------------------------------------------
 
-def write_config(updates: dict[str, dict[str, str]]) -> dict[str, Any]:
-    """Merge updates into argus.ini with atomic write and file locking.
 
-    Returns a dict with 'restart_required' and 'skipped' lists.
-    """
+@contextmanager
+def _locked(path: Path):
+    # Lock a stable inode across the entire read/merge/replace transaction.
+    # The lock file must remain in place between writers.
+    lock = path.with_name(path.name + ".lock")
+    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def _stage(path: Path, *, private: bool = False):
+    """Yield a same-directory binary stream. Discard on error or early return."""
+    with tempfile.NamedTemporaryFile(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+    ) as stream:
+        candidate = Path(stream.name)
+        try:
+            if path.is_symlink():
+                raise ValueError("Refusing to replace a config symlink")
+            if path.exists():
+                info = path.stat()
+                if not stat.S_ISREG(info.st_mode):
+                    raise ValueError("Expected a regular config file")
+                current = os.fstat(stream.fileno())
+                if (info.st_uid, info.st_gid) != (current.st_uid, current.st_gid):
+                    os.fchown(stream.fileno(), info.st_uid, info.st_gid)
+                if not private:
+                    os.fchmod(stream.fileno(), info.st_mode & 0o777)
+            yield stream
+        finally:
+            candidate.unlink(missing_ok=True)
+
+
+def _publish(stream, path: Path):
+    """Sync content before rename and persist the new directory entry."""
+    stream.flush()
+    os.fsync(stream.fileno())
+    stream.close()
+    os.replace(stream.name, path)
+    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _copy(source: Path, dest: Path, *, private: bool = False):
+    with _stage(dest, private=private) as stream:
+        stream.write(source.read_bytes())
+        _publish(stream, dest)
+
+
+def write_config(
+    updates: dict[str, dict[str, str]], *, validate_import: bool = False
+) -> dict[str, Any]:
+    """Serialize edits and optionally validate imports before publication."""
     path = get_config_path()
+    with _locked(path):
+        return _merge_locked(path, updates, validate_import)
+
+
+def _merge_locked(path, updates, validate_import):
     restart_needed: list[str] = []
     skipped: list[str] = []
 
     # Read current config
     config = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
-    config.read(path)
+    # ConfigParser.read silently ignores I/O failures. Never overwrite an
+    # unreadable file with an empty configuration.
+    with path.open(encoding="utf-8") as current:
+        config.read_file(current)
+    if not config.sections():
+        raise ValueError("Refusing to overwrite an empty config")
 
     # Apply updates
     for section, fields in updates.items():
@@ -127,25 +198,20 @@ def write_config(updates: dict[str, dict[str, str]]) -> dict[str, Any]:
             skipped.append(f"{section} (unknown section)")
             continue
         for key, value in fields.items():
+            key = config.optionxform(key)
             if not isinstance(value, str):
                 value = str(value)
             # Skip redacted placeholder -- preserve existing value
-            if section in REDACTED_FIELDS and key in REDACTED_FIELDS[section]:
-                if value == REDACTED_VALUE:
-                    continue
+            if value == REDACTED_VALUE and key in REDACTED_FIELDS.get(section, set()):
+                continue
             if not config.has_option(section, key):
                 skipped.append(f"{section}.{key} (unknown field)")
                 continue
             old_value = config.get(section, key)
             if old_value != value:
                 config.set(section, key, value)
-                # Regression guard: never log plaintext secrets from REDACTED_FIELDS.
-                logged_value = (
-                    REDACTED_VALUE
-                    if key in REDACTED_FIELDS.get(section, set())
-                    else value
-                )
-                logger.info("CONFIG WRITE: %s.%s = %s", section, key, logged_value)
+                # Log field names only, including for newly added secret fields.
+                logger.info("CONFIG EDIT: %s.%s", section, key)
                 # Check if restart required
                 if (
                     section in RESTART_REQUIRED_FIELDS
@@ -153,34 +219,24 @@ def write_config(updates: dict[str, dict[str, str]]) -> dict[str, Any]:
                 ):
                     restart_needed.append(f"{section}.{key}")
 
-    # Back up existing file before writing
-    bak = _backup_path()
-    if path.exists():
-        shutil.copy2(path, bak)
+    result: dict[str, Any] = {"restart_required": restart_needed, "skipped": skipped}
+    with _stage(path) as stream:
+        text = StringIO()
+        config.write(text)
+        stream.write(text.getvalue().encode("utf-8"))
+        if validate_import:
+            from .config_schema import validate
 
-    # Write config with file locking
-    lock_fd = os.open(str(path), os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX)
-        with open(path, "w") as f:
-            config.write(f)
-            f.flush()
-            os.fsync(f.fileno())
-        logger.info(
-            "Config written to %s (%d fields triggered restart)",
-            path,
-            len(restart_needed),
-        )
-    finally:
-        fcntl.flock(lock_fd, fcntl.LOCK_UN)
-        os.close(lock_fd)
+            stream.flush()
+            validation = validate(stream.name)
+            result["validation"] = validation
+            if validation.errors:
+                return result
+        _copy(path, _backup_path(), private=True)
+        _publish(stream, path)
+    logger.info("Config written to %s", path)
+    return result
 
-    return {"restart_required": restart_needed, "skipped": skipped}
-
-
-# ---------------------------------------------------------------------------
-# Backup / Restore
-# ---------------------------------------------------------------------------
 
 def has_backup() -> bool:
     """Check if a config backup (.bak) exists."""
@@ -189,10 +245,12 @@ def has_backup() -> bool:
 
 def restore_backup() -> bool:
     """Restore argus.ini from argus.ini.bak. Returns True on success."""
+    path = get_config_path()
     bak = _backup_path()
-    if not bak.exists():
-        return False
-    shutil.copy2(bak, get_config_path())
+    with _locked(path):
+        if not bak.exists() or not _parseable(bak):
+            return False
+        _copy(bak, path)
     logger.info("Config restored from backup: %s", bak)
     return True
 
@@ -207,40 +265,36 @@ def restore_factory() -> bool:
 
     Backs up the current config to .bak before overwriting.
     """
-    factory = _factory_path()
-    if not factory.exists():
-        return False
     path = get_config_path()
-    # Preserve current config as backup
-    if path.exists():
-        shutil.copy2(path, _backup_path())
-    shutil.copy2(factory, path)
+    factory = _factory_path()
+    with _locked(path):
+        if not factory.exists() or not _parseable(factory):
+            return False
+        if path.exists() and _parseable(path):
+            _copy(path, _backup_path(), private=True)
+        _copy(factory, path)
     logger.info("Config restored from factory defaults: %s", factory)
     return True
 
 
-def backup_on_boot() -> None:
-    """Copy current argus.ini to argus.ini.bak on successful boot.
+def _parseable(path: Path) -> bool:
+    cfg = configparser.ConfigParser()
+    try:
+        with path.open(encoding="utf-8") as current:
+            cfg.read_file(current)
+        return bool(cfg.sections())
+    except (configparser.Error, UnicodeError):
+        return False
 
-    Only backs up if the config parses successfully -- preserves
-    last-known-good .bak when current config is corrupted.
-    """
+
+def backup_on_boot() -> None:
+    """Keep the previous backup when the active file cannot be parsed."""
     path = get_config_path()
     if not path.exists():
         return
-    # Only backup if config parses successfully
-    cfg = configparser.ConfigParser()
-    try:
-        cfg.read(path)
-        if not cfg.sections():
-            logger.warning("Config has no sections -- skipping backup")
+    with _locked(path):
+        if not _parseable(path):
+            logger.warning("Invalid config, keeping previous backup")
             return
-    except configparser.Error:
-        logger.warning(
-            "Config parse error -- skipping backup to preserve "
-            "last-known-good .bak"
-        )
-        return
-    bak = _backup_path()
-    shutil.copy2(path, bak)
-    logger.info("Config backed up to %s", bak)
+        _copy(path, _backup_path(), private=True)
+    logger.info("Config backed up to %s", _backup_path())

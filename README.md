@@ -71,6 +71,23 @@ sudo bash scripts/argus-setup.sh
 | SDR | Nooelec SMART (RTL2832U) | RF reception |
 | Storage | 128GB+ SD card | OS + capture data |
 
+## Settings preview
+
+![Argus device settings with an unsaved hostname edit and separate configuration tools](docs/screenshots/settings.png)
+
+[Phone layout](docs/screenshots/settings-phone.png) · [Sign-in screen](docs/screenshots/argus-login.png) · [Phone sign-in](docs/screenshots/argus-login-phone.png)
+
+The screenshots use sample settings and simulated API responses. **Save changes**
+sends edited fields. **Reload** discards edits after confirmation. **Check saved
+settings** validates the file on disk without saving the form. Imports are
+validated before replacement. Exports mask passwords, so keep an independent
+private backup if you need to recover those values.
+
+The config writer uses a persistent sibling lock and same-directory temporary
+files on Linux. The service needs write access to the configuration directory.
+Use a regular config file and keep the lock file in place. A directory sync
+failure after replacement can leave the new file visible. Reload before retrying.
+
 ## Dashboard
 
 ### Operations

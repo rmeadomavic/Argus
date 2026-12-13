@@ -1,105 +1,29 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Argus Login</title>
-    <link rel="stylesheet" href="/static/css/variables.css">
-    <link rel="stylesheet" href="/static/css/base.css">
-    <style>
-        body {
-            justify-content: center;
-            align-items: center;
-        }
-        .login-card {
-            background: var(--bg-panel);
-            border: 1px solid var(--border);
-            border-radius: var(--radius-xl);
-            padding: var(--sp-8);
-            width: 100%;
-            max-width: 380px;
-            text-align: center;
-        }
-        .login-logo {
-            font-size: var(--font-xl);
-            font-weight: 900;
-            color: var(--text-bright);
-            background: var(--argus-green);
-            display: inline-block;
-            padding: var(--sp-2) var(--sp-4);
-            border-radius: var(--radius-md);
-            letter-spacing: 3px;
-            margin-bottom: var(--sp-4);
-        }
-        .login-title {
-            color: var(--text-secondary);
-            font-size: var(--font-sm);
-            margin-bottom: var(--sp-6);
-            text-transform: uppercase;
-            letter-spacing: 1px;
-        }
-        .login-input {
-            width: 100%;
-            padding: var(--sp-4);
-            background: var(--bg-input);
-            border: 1px solid var(--border);
-            border-radius: var(--radius-md);
-            color: var(--text-primary);
-            font-size: var(--font-md);
-            margin-bottom: var(--sp-4);
-            text-align: center;
-        }
-        .login-input:focus {
-            outline: none;
-            border-color: var(--argus-green);
-        }
-        .login-btn {
-            width: 100%;
-            padding: var(--sp-4);
-            background: var(--argus-green);
-            color: white;
-            border: none;
-            border-radius: var(--radius-md);
-            font-size: var(--font-md);
-            font-weight: 600;
-            cursor: pointer;
-            transition: background var(--transition-normal);
-        }
-        .login-btn:hover { background: var(--argus-green-light); }
-        .login-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-        .login-error {
-            color: var(--danger);
-            font-size: var(--font-sm);
-            margin-bottom: var(--sp-4);
-            display: none;
-        }
-        .login-error.visible { display: block; }
-        .login-footer {
-            margin-top: var(--sp-6);
-            color: var(--text-dim);
-            font-size: var(--font-xs);
-            text-transform: uppercase;
-            letter-spacing: 1px;
-        }
-    </style>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign in • Argus</title>
+    <link rel="stylesheet" href="/static/css/login.css?v=2">
 </head>
 <body>
-    <div class="login-card">
-        <div class="login-logo">ARGUS</div>
-        <div class="login-title">RF Survey Dashboard</div>
-        <div class="login-error" id="login-error">Wrong password</div>
-        <form id="login-form">
-            <input type="password"
-                   class="login-input"
-                   id="login-password"
-                   placeholder="Enter password"
-                   autocomplete="current-password"
-                   autofocus
-                   required>
-            <button type="submit" class="login-btn" id="login-btn">Log In</button>
+    <main>
+        <div class="brand"><span aria-hidden="true"></span>Argus</div>
+        <h1>Sign in</h1>
+        <p>Use the password set for this dashboard.</p>
+        <form id="login-form" method="post">
+            <label for="login-password">Dashboard password</label>
+            <div class="field">
+                <input type="password" id="login-password" name="password" autocomplete="current-password"
+                       aria-describedby="login-error" required autofocus>
+                <button id="reveal" type="button" aria-controls="login-password" aria-pressed="false">Show</button>
+            </div>
+            <div role="alert" id="login-error" class="login-error"></div>
+            <button class="submit" type="submit" id="login-btn">Sign in</button>
         </form>
-        <div class="login-footer">UNCLASSIFIED</div>
-    </div>
+    </main>
+    <footer>Unclassified</footer>
+    <script src="/static/js/password-visibility.js"></script>
     <script>
     (function () {
         var form = document.getElementById("login-form");
@@ -110,6 +34,7 @@
         form.addEventListener("submit", function (e) {
             e.preventDefault();
             errorEl.classList.remove("visible");
+            errorEl.textContent = "";
             btn.disabled = true;
             btn.textContent = "Authenticating...";
 
@@ -125,13 +50,13 @@
                     errorEl.textContent = "Too many attempts -- try again later";
                     errorEl.classList.add("visible");
                     btn.disabled = false;
-                    btn.textContent = "Log In";
+                    btn.textContent = "Sign in";
                 } else {
                     return r.json().then(function (data) {
                         errorEl.textContent = data.detail || "Wrong password";
                         errorEl.classList.add("visible");
                         btn.disabled = false;
-                        btn.textContent = "Log In";
+                        btn.textContent = "Sign in";
                         input.value = "";
                         input.focus();
                     });
@@ -141,7 +66,7 @@
                 errorEl.textContent = "Connection error -- try again";
                 errorEl.classList.add("visible");
                 btn.disabled = false;
-                btn.textContent = "Log In";
+                btn.textContent = "Sign in";
             });
         });
     })();

@@ -7,6 +7,36 @@
     var KISMET_PORT_MIN = 1;
     var KISMET_PORT_MAX = 65535;
     var schema = null;
+    var baseline = null;
+    var loading = false;
+    var saving = false;
+
+    function changes() {
+        var current = collectConfig();
+        var diff = {};
+        if (baseline) FIELD_MAP.forEach(function (field) {
+            var group = field.section, key = field.key;
+            if (current[group] && baseline[group] && current[group][key] !== baseline[group][key]) {
+                if (!diff[group]) diff[group] = {};
+                diff[group][key] = current[group][key];
+            }
+        });
+        return diff;
+    }
+
+    function updateState() {
+        var dirty = Object.keys(changes()).length > 0;
+        var busy = loading || saving;
+        document.getElementById("settings-state").textContent =
+            loading ? "Loading settings…" : saving ? "Saving…" : !baseline ? "Reload required" :
+            dirty ? "Unsaved changes" : "Up to date";
+        document.getElementById("btn-settings-apply").disabled = busy || !dirty;
+        document.querySelectorAll("#tab-settings .settings-content input, #tab-settings .settings-content select, #btn-apply-wifi")
+            .forEach(function (el) { el.disabled = busy || !baseline; });
+        ["btn-settings-reset", "btn-config-import", "btn-factory-reset"].forEach(function (id) {
+            document.getElementById(id).disabled = busy;
+        });
+    }
 
     // Merged behavior: preserve Kismet port bounds while using schema-driven field mappings.
     // Schema-driven settings map: one source of truth for form IDs <-> config keys.
@@ -64,10 +94,10 @@
             });
 
             btn.addEventListener("keydown", function (e) {
-                if (e.key === "ArrowDown") {
+                if (e.key === "ArrowDown" || e.key === "ArrowRight") {
                     e.preventDefault();
                     focusSectionByOffset(tabs, this, 1);
-                } else if (e.key === "ArrowUp") {
+                } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
                     e.preventDefault();
                     focusSectionByOffset(tabs, this, -1);
                 } else if (e.key === "Home") {
@@ -88,17 +118,25 @@
     // ── Load Config into static form fields ─────────────────
 
     function loadConfig(retries) {
+        loading = true;
+        updateState();
         retries = retries === undefined ? 2 : retries;
         Promise.all([fetchSchema(), fetchConfig()])
             .then(function (results) {
                 schema = results[0];
                 populateForm(results[1]);
+                baseline = collectConfig();
+                loading = false;
+                updateState();
                 validateFieldMap();
             })
             .catch(function (err) {
                 if (retries > 0) {
                     setTimeout(function () { loadConfig(retries - 1); }, 2000);
                 } else {
+                    loading = false;
+                    baseline = null;
+                    updateState();
                     window.ARGUS.showToast("Failed to load config: " + err.message, "error");
                 }
             });
@@ -124,20 +162,20 @@
             });
     }
 
-    function showSaveWarnings(items) {
+    function showSaveWarnings(items, title) {
         var box = document.getElementById("settings-save-warnings");
-        if (!box) return;
-        if (!items || !items.length) {
-            box.innerHTML = "";
-            box.style.display = "none";
-            return;
-        }
-
-        var html = "<strong>Saved with warnings:</strong><ul>" + items.map(function (item) {
-            return "<li>" + item + "</li>";
-        }).join("") + "</ul>";
-        box.innerHTML = html;
-        box.style.display = "block";
+        box.replaceChildren();
+        box.hidden = !items.length && !title;
+        if (box.hidden) return;
+        box.dataset.level = items.length ? "warn" : "ok";
+        var heading = document.createElement("strong");
+        heading.textContent = title || "Review these settings";
+        box.appendChild(heading);
+        items.forEach(function (item) {
+            var row = document.createElement("div");
+            row.textContent = item;
+            box.appendChild(row);
+        });
     }
 
     function validateFieldMap() {
@@ -203,13 +241,15 @@
     // ── Apply Config ────────────────────────────────────────
 
     function applyConfig() {
-        var config = collectConfig();
+        var config = changes();
         var kismetError = validateKismetPort(config);
         if (kismetError) {
             window.ARGUS.showToast(kismetError, "error");
             return;
         }
 
+        saving = true;
+        updateState();
         fetch("/api/config/full", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -217,29 +257,19 @@
         })
             .then(function (r) { return r.json(); })
             .then(function (data) {
-                if (data.status === "ok" || data.ok || data.success) {
-                    var warnings = []
-                        .concat(data.skipped || [])
-                        .concat(data.validation_warnings || [])
-                        .concat(data.validation_errors || []);
-                    showSaveWarnings(warnings);
-                    window.ARGUS.showToast("Configuration saved", "success");
-                } else {
-                    window.ARGUS.showToast("Failed to save: " + (data.detail || data.error || "Unknown error"), "error");
+                if (data.status !== "ok" && data.status !== "warn") {
+                    throw new Error(extractImportError(data, "Unexpected response"));
                 }
+                var warnings = [].concat(data.skipped || [], data.validation_warnings || [],
+                    data.validation_errors || []);
+                if (data.restart_required && data.restart_required.length) {
+                    warnings.push("Restart required for " + data.restart_required.join(", "));
+                }
+                showSaveWarnings(warnings, warnings.length ? "Saved with warnings" : "Settings saved");
+                loadConfig();
             })
-            .catch(function (err) {
-                window.ARGUS.showToast("Save failed: " + err.message, "error");
-            });
-    }
-
-    function extractImportError(data, fallback) {
-        if (!data) return fallback;
-        if (typeof data.detail === "string" && data.detail.trim()) return data.detail;
-        if (typeof data.error === "string" && data.error.trim()) return data.error;
-        if (Array.isArray(data.errors) && data.errors.length) return data.errors.join("; ");
-        if (Array.isArray(data.validation_errors) && data.validation_errors.length) return data.validation_errors.join("; ");
-        return fallback;
+            .catch(function (err) { showSaveWarnings([err.message], "Save could not be confirmed"); })
+            .finally(function () { saving = false; updateState(); });
     }
 
     function factoryReset() {
@@ -333,83 +363,58 @@
         input.accept = ".json,application/json";
         input.addEventListener("change", function () {
             if (!input.files || !input.files[0]) return;
-            uploadConfigFile(input.files[0], true);
+            if (window.confirm("Import this file and replace matching settings? Unsaved edits will be discarded.")) {
+                uploadConfigFile(input.files[0]);
+            }
         });
         input.click();
     }
 
-    function uploadConfigFile(file, reloadOnSuccess) {
-        var reader = new FileReader();
-        reader.onload = function (e) {
-            try {
-                JSON.parse(e.target.result); // validate JSON before upload
-            } catch (err) {
-                window.ARGUS.showToast("Invalid JSON file", "error");
+    async function uploadConfigFile(file) {
+        var body = new FormData();
+        body.append("file", file);
+        saving = true;
+        updateState();
+        try {
+            var response = await fetch("/api/config/import", {method: "POST", body: body});
+            var data = await response.json();
+            if (!response.ok || data.status !== "ok") {
+                showSaveWarnings([extractImportError(data, "HTTP " + response.status)], "Import failed");
                 return;
             }
-
-            var formData = new FormData();
-            formData.append("file", file, file.name || "argus-config.json");
-
-            fetch("/api/config/import", {
-                method: "POST",
-                body: formData
-            })
-                .then(function (r) {
-                    if (r.status === 422 || r.status === 415) {
-                        var detail = "Import expects multipart/form-data with a JSON file in the 'file' field.";
-                        window.ARGUS.showToast("Import rejected (" + r.status + "): " + detail, "error");
-                        var knownError = new Error(detail);
-                        knownError.toastShown = true;
-                        throw knownError;
-                    }
-                    return r.json().then(function (data) {
-                        return { ok: r.ok, status: r.status, data: data };
-                    });
-                })
-                .then(function (result) {
-                    var data = result.data || {};
-                    if (result.ok && (data.status === "ok" || data.ok || data.success)) {
-                        if (reloadOnSuccess) {
-                            window.ARGUS.showToast("Config imported — reloading...", "success");
-                            loadConfig();
-                        } else {
-                            window.ARGUS.showToast("Round-trip check passed: export re-imported successfully", "success");
-                        }
-                    } else {
-                        var reason = extractImportError(data, "HTTP " + result.status);
-                        window.ARGUS.showToast("Import failed: " + reason, "error");
-                    }
-                })
-                .catch(function (err) {
-                    if (err && err.toastShown) return;
-                    if (err && err.message) {
-                        window.ARGUS.showToast("Import failed: " + err.message, "error");
-                    }
-                });
-        };
-        reader.readAsText(file);
+            showSaveWarnings([].concat(data.skipped || [], data.validation_warnings || []), "Import complete");
+            loadConfig();
+        } catch (error) {
+            showSaveWarnings([error.message], "Import could not be confirmed");
+        } finally {
+            saving = false;
+            updateState();
+        }
     }
 
-    function runConfigRoundTripCheck() {
-        fetch("/api/config/export")
-            .then(function (r) {
-                if (!r.ok) throw new Error("Export failed with HTTP " + r.status);
-                return r.blob();
-            })
-            .then(function (blob) {
-                var roundTripFile = new File([blob], "argus-config-roundtrip.json", { type: "application/json" });
-                uploadConfigFile(roundTripFile, false);
-            })
-            .catch(function (err) {
-                window.ARGUS.showToast("Round-trip check failed: " + err.message, "error");
-            });
+    async function checkSavedSettings() {
+        var button = document.getElementById("btn-config-check");
+        button.disabled = true;
+        try {
+            var response = await fetch("/api/config/validate", {cache: "no-store"});
+            var data = await response.json();
+            if (!response.ok || typeof data.ok !== "boolean") throw new Error("Check unavailable");
+            var items = [].concat(data.errors || [], data.warnings || []);
+            showSaveWarnings(items, data.ok && !items.length ? "Saved settings passed validation" :
+                "Review saved settings");
+        } catch (error) {
+            showSaveWarnings([error.message], "Could not check saved settings");
+        } finally {
+            button.disabled = false;
+        }
     }
 
     // ── Init ────────────────────────────────────────────────
 
     document.addEventListener("DOMContentLoaded", function () {
         initSections();
+        document.querySelector("#tab-settings .settings-content").addEventListener("input", updateState);
+        updateState();
 
         // Bind buttons (matching HTML IDs)
         var applyBtn = document.getElementById("btn-settings-apply");
@@ -417,8 +422,9 @@
 
         var resetBtn = document.getElementById("btn-settings-reset");
         if (resetBtn) resetBtn.addEventListener("click", function () {
+            if (Object.keys(changes()).length && !window.confirm("Discard unsaved changes?")) return;
+            showSaveWarnings([]);
             loadConfig();
-            window.ARGUS.showToast("Config reloaded", "info");
         });
 
         var factoryBtn = document.getElementById("btn-factory-reset");
@@ -430,8 +436,7 @@
         var importBtn = document.getElementById("btn-config-import");
         if (importBtn) importBtn.addEventListener("click", importConfig);
 
-        var roundTripBtn = document.getElementById("btn-config-roundtrip");
-        if (roundTripBtn) roundTripBtn.addEventListener("click", runConfigRoundTripCheck);
+        document.getElementById("btn-config-check").addEventListener("click", checkSavedSettings);
 
         var lteBtn = document.getElementById("btn-restart-lte");
         if (lteBtn) lteBtn.addEventListener("click", restartLte);
@@ -462,7 +467,7 @@
         // Load config when settings tab is activated
         document.querySelectorAll(".tab").forEach(function (tab) {
             tab.addEventListener("click", function () {
-                if (this.dataset.tab === "settings") {
+                if (this.dataset.tab === "settings" && !loading && !saving && !Object.keys(changes()).length) {
                     loadConfig();
                 }
             });

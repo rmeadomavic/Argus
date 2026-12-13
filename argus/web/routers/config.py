@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import Response
@@ -52,23 +52,23 @@ async def config_write(request: Request):
 
 
 @router.post("/api/config/import")
-async def config_import(file: UploadFile = File(...)):
+async def config_import(file: Annotated[UploadFile, File()]):
     if not app_state.HAS_CONFIG_API:
         raise HTTPException(status_code=501, detail="Config API module not available")
     raw = await file.read()
     try:
         updates = json.loads(raw)
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="Invalid config text encoding.") from exc
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=400, detail=f"Invalid JSON in uploaded config file at line {exc.lineno}, column {exc.colno}: {exc.msg}")
     if not isinstance(updates, dict):
         raise HTTPException(status_code=422, detail="Invalid config payload: top-level JSON value must be an object keyed by section name.")
-    write_result = app_state.write_config(updates)
-    from argus.config_schema import validate
-    vr = validate(str(app_state.get_config_path()))
+    if any(not isinstance(fields, dict) for fields in updates.values()):
+        raise HTTPException(status_code=422, detail="Each config section must be an object.")
+    write_result = app_state.write_config(updates, validate_import=True)
+    vr = write_result["validation"]
     if vr.errors:
-        rollback_ok = app_state.restore_backup()
-        if not rollback_ok:
-            raise HTTPException(status_code=500, detail="Config import failed schema validation and rollback failed: no backup file available to restore previous config.")
         raise HTTPException(status_code=422, detail={"message": "Config import failed schema validation.", "errors": vr.errors, "warnings": vr.warnings, "skipped": write_result.get("skipped", [])})
     result: dict[str, Any] = {"status": "ok", "detail": "Config imported successfully", "skipped": write_result.get("skipped", [])}
     if vr.warnings:
@@ -86,7 +86,8 @@ async def config_export():
 async def config_restore_backup():
     if not app_state.has_backup():
         raise HTTPException(status_code=404, detail='No backup file found')
-    app_state.restore_backup()
+    if not app_state.restore_backup():
+        raise HTTPException(status_code=422, detail='Backup is missing or unreadable')
     return {'status': 'ok', 'detail': 'Restored from backup'}
 
 
@@ -94,7 +95,8 @@ async def config_restore_backup():
 async def config_factory_reset():
     if not app_state.has_factory():
         raise HTTPException(status_code=404, detail='No factory defaults file found')
-    app_state.restore_factory()
+    if not app_state.restore_factory():
+        raise HTTPException(status_code=422, detail='Factory config is missing or unreadable')
     return {'status': 'ok', 'detail': 'Restored factory defaults'}
 
 
