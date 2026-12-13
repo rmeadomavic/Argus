@@ -9,9 +9,10 @@ from __future__ import annotations
 import configparser
 import logging
 import os
+import secrets
 import stat
 import tempfile
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from io import StringIO
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ if os.name == "nt":
 
     import ntsecuritycon
     import pywintypes
+    import win32api
     import win32con
     import win32file
     import win32security as security
@@ -153,70 +155,116 @@ def _exclusive_lock(path: Path):
         os.close(fd)
 
 
-def _windows_permissions(candidate: Path, path: Path, private: bool):
-    """Apply the original DACL or an owner-only ACL before writing any data."""
-    flags = security.DACL_SECURITY_INFORMATION
+def _windows_stage(path: Path, private: bool):
+    """Create with the intended DACL. Never rely on changing it after creation."""
+    attributes = security.SECURITY_ATTRIBUTES()
+    descriptor = attributes.SECURITY_DESCRIPTOR
     if private or not path.exists():
-        owner = security.GetFileSecurity(
-            str(candidate), security.OWNER_SECURITY_INFORMATION
-        ).GetSecurityDescriptorOwner()
+        token = security.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+        try:
+            owner = security.GetTokenInformation(token, security.TokenOwner)
+        finally:
+            token.Close()
         acl = security.ACL()
         acl.AddAccessAllowedAce(security.ACL_REVISION, ntsecuritycon.FILE_ALL_ACCESS, owner)
-        flags |= security.PROTECTED_DACL_SECURITY_INFORMATION
+        protected = True
     else:
-        descriptor = security.GetFileSecurity(str(path), flags)
-        acl = descriptor.GetSecurityDescriptorDacl()
-        if descriptor.GetSecurityDescriptorControl()[0] & security.SE_DACL_PROTECTED:
-            flags |= security.PROTECTED_DACL_SECURITY_INFORMATION
-    security.SetNamedSecurityInfo(
-        str(candidate), security.SE_FILE_OBJECT, flags, None, None, acl, None
-    )
+        original = security.GetFileSecurity(str(path), security.DACL_SECURITY_INFORMATION)
+        acl = original.GetSecurityDescriptorDacl()
+        protected = original.GetSecurityDescriptorControl()[0] & security.SE_DACL_PROTECTED
+    descriptor.SetSecurityDescriptorDacl(True, acl, False)
+    if protected:
+        descriptor.SetSecurityDescriptorControl(security.SE_DACL_PROTECTED, security.SE_DACL_PROTECTED)
+
+    def create(filename, flags):
+        handle = win32file.CreateFile(
+            filename, win32con.GENERIC_WRITE, win32con.FILE_SHARE_READ,
+            attributes, win32file.CREATE_NEW, win32con.FILE_ATTRIBUTE_NORMAL, None,
+        )
+        fd = msvcrt.open_osfhandle(int(handle), os.O_BINARY | os.O_WRONLY | os.O_NOINHERIT)
+        handle.Detach()  # The CRT descriptor now owns the handle.
+        return fd
+
+    candidate = path.with_name(f".{path.name}.{secrets.token_hex(16)}.tmp")
+    return open(candidate, "xb", opener=create)
 
 
 @contextmanager
 def _stage(path: Path, *, private: bool = False):
     """Yield a same-directory binary stream. Discard on error or early return."""
-    with tempfile.NamedTemporaryFile(
-        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
-    ) as stream:
-        candidate = Path(stream.name)
-        try:
-            if path.is_symlink():
-                raise ValueError("Refusing to replace a config symlink")
-            if path.exists():
-                info = path.stat()
-                if not stat.S_ISREG(info.st_mode):
-                    raise ValueError("Expected a regular config file")
-                if os.name != "nt":
-                    current = os.fstat(stream.fileno())
-                    if (info.st_uid, info.st_gid) != (current.st_uid, current.st_gid):
-                        os.fchown(stream.fileno(), info.st_uid, info.st_gid)
-                    if not private:
-                        os.fchmod(stream.fileno(), info.st_mode & 0o777)
-            if os.name == "nt":
-                _windows_permissions(candidate, path, private)
+    if path.is_symlink():
+        raise ValueError("Refusing to replace a config symlink")
+    info = path.stat() if path.exists() else None
+    if info and not stat.S_ISREG(info.st_mode):
+        raise ValueError("Expected a regular config file")
+    if os.name == "nt":
+        stream = _windows_stage(path, private)
+    else:
+        stream = tempfile.NamedTemporaryFile(
+            dir=path.parent, prefix=f".{path.name}.", suffix=".tmp", delete=False
+        )
+    candidate = Path(stream.name)
+    try:
+        with stream:
+            if info and os.name != "nt":
+                current = os.fstat(stream.fileno())
+                if (info.st_uid, info.st_gid) != (current.st_uid, current.st_gid):
+                    os.fchown(stream.fileno(), info.st_uid, info.st_gid)
+                if not private:
+                    os.fchmod(stream.fileno(), info.st_mode & 0o777)
             yield stream
-        finally:
-            try:
-                stream.close()
-            finally:
-                candidate.unlink(missing_ok=True)
+    finally:
+        candidate.unlink(missing_ok=True)
 
 
-def _publish(stream, path: Path):
-    """Sync content before rename and persist the new directory entry."""
+def _finish(stream):
     stream.flush()
     os.fsync(stream.fileno())
     stream.close()
-    os.replace(stream.name, path)
+
+
+def _sync_parent(path: Path):
     if os.name == "nt":
-        # Windows does not support POSIX directory fsync.
         return
     fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(fd)
     finally:
         os.close(fd)
+
+
+def _publish(stream, path: Path):
+    _finish(stream)
+    os.replace(stream.name, path)
+    _sync_parent(path)
+
+
+def _publish_with_backup(stream, path: Path):
+    """Keep the previous rollback point until the active rename succeeds."""
+    backup = _backup_path()
+    _finish(stream)
+    with _stage(backup, private=True) as new_backup:
+        new_backup.write(path.read_bytes())
+        _finish(new_backup)
+        rollback = _stage(backup, private=True) if backup.exists() else nullcontext()
+        with rollback as prior:
+            if prior is not None:
+                prior.write(backup.read_bytes())
+                _finish(prior)
+            os.replace(new_backup.name, backup)
+            try:
+                _sync_parent(backup)
+                os.replace(stream.name, path)
+            except OSError:
+                if prior is None:
+                    backup.unlink()
+                else:
+                    os.replace(prior.name, backup)
+                _sync_parent(backup)
+                raise
+            # After this rename the new config is visible. Keep its matching
+            # backup even if the last directory sync reports an I/O error.
+            _sync_parent(path)
 
 
 def _copy(source: Path, dest: Path, *, private: bool = False):
@@ -294,8 +342,7 @@ def _merge_locked(path, updates, validate_import):
             result["validation"] = validation
             if validation.errors:
                 return result
-        _copy(path, _backup_path(), private=True)
-        _publish(stream, path)
+        _publish_with_backup(stream, path)
     logger.info("Config written to %s", path)
     return result
 
@@ -333,39 +380,51 @@ def restore_factory() -> bool:
         if not factory.exists() or not _parseable(factory):
             return False
         if path.exists() and _parseable(path):
-            _copy(path, _backup_path(), private=True)
-        _copy(factory, path)
+            with _stage(path) as stream:
+                stream.write(factory.read_bytes())
+                _publish_with_backup(stream, path)
+        else:
+            _copy(factory, path)
     logger.info("Config restored from factory defaults: %s", factory)
     return True
 
 
-def _parseable(path: Path) -> bool:
+def _parseable(path: Path, *, dashboard: bool = False, fallback: bool = False) -> bool:
     cfg = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
     try:
         if path.is_symlink() or not path.is_file():
             return False
         with path.open(encoding="utf-8") as current:
             cfg.read_file(current)
-        return bool(cfg.sections())
-    except (configparser.Error, UnicodeError, OSError):
+        if not any(cfg.options(section) for section in cfg.sections()):
+            return False
+        if dashboard:
+            password = cfg.get("dashboard", "password").strip()
+            # Recovery must not silently turn off authentication.
+            if fallback and not password:
+                return False
+            cfg.getint("dashboard", "session_timeout_min", fallback=480)
+        return True
+    except (configparser.Error, ValueError, FileNotFoundError):
+        # Permission and storage errors must abort recovery, not trigger a reset.
         return False
 
 
-def attempt_corrupt_recovery() -> bool:
+def attempt_corrupt_recovery(*, dashboard: bool = False) -> bool:
     """Sweep orphan temp files and recover a corrupted active config from .bak or .factory."""
     path = get_config_path()
-    if not path.parent.exists():
-        return not path.exists()
+    if not path.parent.is_dir() or path.is_symlink():
+        return False
     with _exclusive_lock(path):
         for orphan in path.parent.glob(f".{path.name}.*.tmp"):
             try:
                 orphan.unlink()
             except OSError:
                 pass
-        if not path.exists() or _parseable(path):
+        if _parseable(path, dashboard=dashboard):
             return True
         for label, source in (("backup", _backup_path()), ("factory", _factory_path())):
-            if source.exists() and _parseable(source):
+            if _parseable(source, dashboard=dashboard, fallback=True):
                 _copy(source, path)
                 logger.warning("Recovered corrupted config %s from %s (%s)", path, label, source)
                 return True

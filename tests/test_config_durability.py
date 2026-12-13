@@ -221,3 +221,122 @@ def test_non_regular_target_and_symlinks_rejected(active, tmp_path):
     with pytest.raises((ValueError, OSError)):
         api.write_config(EDIT)
     assert victim.read_bytes() == b"do-not-touch"
+
+
+@pytest.mark.parametrize("prior", [None, b"[general]\nhostname = prior\n"])
+@pytest.mark.parametrize("operation", ["save", "factory"])
+def test_failed_active_replace_keeps_previous_backup(active, monkeypatch, prior, operation):
+    backup = api._backup_path()
+    if prior is not None:
+        backup.write_bytes(prior)
+    api._factory_path().write_bytes(b"[general]\nhostname = factory\n")
+    replace = os.replace
+
+    def fail_active(src, dst):
+        if Path(dst) == active:
+            raise OSError("active replace failed")
+        return replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", fail_active)
+    with pytest.raises(OSError, match="active replace failed"):
+        if operation == "factory":
+            api.restore_factory()
+        else:
+            api.write_config(EDIT)
+    assert active.read_bytes() == ORIGINAL
+    assert (backup.read_bytes() if backup.exists() else None) == prior
+    assert not list(active.parent.glob("*.tmp"))
+
+
+def test_missing_and_header_only_recovery(active):
+    active.unlink()
+    assert not api.attempt_corrupt_recovery()
+    api._backup_path().write_bytes(ORIGINAL)
+    assert api.attempt_corrupt_recovery()
+    assert active.read_bytes() == ORIGINAL
+    active.write_bytes(b"[general]\n")
+    assert api.attempt_corrupt_recovery()
+    assert active.read_bytes() == ORIGINAL
+    api.set_config_path(active.parent / "absent" / "argus.ini")
+    assert not api.attempt_corrupt_recovery()
+
+
+def test_dashboard_recovers_before_reading_password(active, monkeypatch):
+    from fastapi.testclient import TestClient
+    from argus.web import app_state, server
+
+    monkeypatch.setattr(app_state, "web_password", None)
+    monkeypatch.setattr(app_state, "session_timeout_sec", 60)
+    monkeypatch.setattr(app_state, "startup_events", lambda: None)
+    api._backup_path().write_bytes(ORIGINAL)
+    active.write_bytes(b"[general]\nhostname = partial\n")
+    with TestClient(server.create_app()) as client:
+        assert active.read_bytes() == ORIGINAL
+        assert app_state.web_password == "sample"
+        assert client.get("/api/config/full").status_code == 401
+
+
+def test_dashboard_stops_if_recovery_fails(active):
+    from fastapi.testclient import TestClient
+    from argus.web import server
+
+    active.unlink()
+    with pytest.raises(RuntimeError, match="configuration"):
+        with TestClient(server.create_app()):
+            pass
+
+
+def test_dashboard_does_not_recover_to_open_access(active):
+    open_config = b"[dashboard]\npassword =\n"
+    api._factory_path().write_bytes(open_config)
+    api._backup_path().write_bytes(open_config)
+    active.write_bytes(b"[bad")
+    assert not api.attempt_corrupt_recovery(dashboard=True)
+    assert active.read_bytes() == b"[bad"
+    # Explicit open access in a valid active file is still supported.
+    active.write_bytes(open_config)
+    assert api.attempt_corrupt_recovery(dashboard=True)
+    active.unlink()
+    api._factory_path().write_bytes(ORIGINAL)
+    assert api.attempt_corrupt_recovery(dashboard=True)
+    assert active.read_bytes() == ORIGINAL
+
+
+@pytest.mark.parametrize("fail_at", [1, 2])
+def test_backup_follows_visible_config_on_sync_error(active, monkeypatch, fail_at):
+    prior = b"[general]\nhostname = prior\n"
+    api._backup_path().write_bytes(prior)
+    calls = 0
+
+    def fail_sync(path):
+        nonlocal calls
+        calls += 1
+        if calls == fail_at:
+            raise OSError("sync failure")
+
+    monkeypatch.setattr(api, "_sync_parent", fail_sync)
+    with pytest.raises(OSError, match="sync failure"):
+        api.write_config(EDIT)
+    if fail_at == 1:
+        assert active.read_bytes() == ORIGINAL
+        assert api._backup_path().read_bytes() == prior
+    else:
+        assert api.read_config()["general"]["hostname"] == "new"
+        assert api._backup_path().read_bytes() == ORIGINAL
+    assert not list(active.parent.glob("*.tmp"))
+
+
+def test_recovery_does_not_overwrite_unreadable_active(active, monkeypatch):
+    api._backup_path().write_bytes(b"[general]\nhostname = prior\n")
+    original = Path.open
+
+    def deny_read(path, *args, **kwargs):
+        if path == active:
+            raise PermissionError("read denied")
+        return original(path, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", deny_read)
+        with pytest.raises(PermissionError):
+            api.attempt_corrupt_recovery()
+    assert active.read_bytes() == ORIGINAL

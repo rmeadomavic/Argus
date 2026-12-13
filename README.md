@@ -3,10 +3,11 @@
 ![Platform](https://img.shields.io/badge/Platform-Raspberry_Pi_4-c51a4a?style=flat-square)
 ![OS](https://img.shields.io/badge/OS-Kali_Linux_ARM64-557C94?style=flat-square)
 ![RF](https://img.shields.io/badge/RF-Kismet_+_RTL--SDR-4a7c3f?style=flat-square)
-![Status](https://img.shields.io/badge/Status-Field_Ready-2ecc71?style=flat-square)
 
 Transforms a Raspberry Pi 4 into a deployable RF survey payload for
 robotics platforms.
+
+[Dashboard screenshots](#dashboard-preview) · [Try a settings change](#try-a-settings-change) · [Offline checks](#offline-checks)
 
 ## Architecture
 
@@ -71,17 +72,38 @@ sudo bash scripts/argus-setup.sh
 | SDR | Nooelec SMART (RTL2832U) | RF reception |
 | Storage | 128GB+ SD card | OS + capture data |
 
-## Settings preview
+## Dashboard preview
 
-![Argus device settings with an unsaved hostname edit and separate configuration tools](docs/screenshots/settings.png)
+| Device settings | Sign-in |
+| --- | --- |
+| [![Settings with a pending hostname change](docs/screenshots/settings.png)](docs/screenshots/settings.png) | [![Argus sign-in form with a password visibility toggle](docs/screenshots/argus-login.png)](docs/screenshots/argus-login.png) |
 
-[Phone layout](docs/screenshots/settings-phone.png) · [Sign-in screen](docs/screenshots/argus-login.png) · [Phone sign-in](docs/screenshots/argus-login-phone.png)
+<details>
+<summary>Phone layouts</summary>
+
+<img src="docs/screenshots/settings-phone.png" width="280" alt="Settings and recovery controls on a phone"> <img src="docs/screenshots/argus-login-phone.png" width="280" alt="Argus sign-in on a phone">
+
+</details>
 
 The screenshots use sample settings and simulated API responses. **Save changes**
 sends edited fields. **Reload** discards edits after confirmation. **Check saved
 settings** validates the file on disk without saving the form. Imports are
 validated before replacement. Exports mask passwords, so keep an independent
 private backup if you need to recover those values.
+
+### Try a settings change
+
+In **Settings → General**, change **Callsign** to `Workshop`. The status
+changes to **Unsaved changes**. **Save changes** sends only the edited field.
+For example, the JSON body for `POST /api/config/full` is
+
+```json
+{"general": {"callsign": "Workshop"}}
+```
+
+Use **Reload** to read back the saved value. To undo the last save, open
+**Restore backup or reset defaults** and choose **Restore previous backup**.
+A successful restore replaces the whole file, including settings in other tabs.
 
 If a value would change when the INI file is read back, or if an edited setting
 violates the schema (such as a blank hostname or an out-of-range port), the
@@ -93,10 +115,18 @@ text after the space.
 The config writer uses a persistent sibling lock and same-directory temporary
 files on Linux, rejecting symlinks on both the lock and active path before
 reading or writing. The service needs write access to the configuration
-directory. Use a regular config file and keep the lock file in place. At boot,
-`attempt_corrupt_recovery()` sweeps stale temporary files and restores a
-corrupted active config from `.bak` or `.factory`. A directory sync failure
-after replacement can leave the new file visible. If the dashboard cannot
+directory. Use a regular config file and keep the lock file in place.
+
+At startup the dashboard cleans up stale temporary files before reading its
+password. If the active file is missing, malformed, or lacks dashboard login
+settings, it tries `.bak` and then `.factory`. Automatic recovery requires a
+nonempty password in the replacement. If neither file qualifies, startup stops.
+Restore a valid `argus.ini` manually to resume. An explicitly blank password
+in a valid active file still permits open access.
+
+A failed save or factory reset rolls back the backup if the active file could
+not be replaced. A directory sync failure after replacement can leave the new
+file visible with its matching backup. If the dashboard cannot
 confirm a save, import, or recovery action, copy pending edits and reload before
 retrying. Use **Restore backup or reset defaults** to roll back to `.bak` or
 factory defaults.
@@ -117,8 +147,7 @@ replacement. Directory sync after replacement is available on Linux only.
 - **Spectrum** — Channel utilization chart, band donut, device type donut, signal heatmap
 - **Leaderboard** — Top-8 most active devices with live-updating packet-count bars
 - **Map** — Leaflet map with logarithmic bubble markers, rich popups, GPS breadcrumb trail
-- **Logs** — Structured log viewer with level filter, pause/resume, auto-scroll, auto-retry
-- **Export** — KML for Google Earth, CSV for analysis, with live device/GPS status bar
+- **Export** — CSV for analysis, with live device/GPS status bar
 - **RF Mission Profiles** — Switch between WiFi Survey, Bluetooth Recon, TPMS, ADS-B, Full Spectrum
 
 ### Settings
@@ -141,17 +170,16 @@ replacement. Directory sync after replacement is available on Linux only.
 ### Password Protection
 
 Set `password` in `[dashboard]` of `argus.ini` to require login. Leave blank for open access.
-When set, all pages and APIs require authentication. `/api/status` stays open so the Overview Console can poll across devices.
+When set, the dashboard requires a session. Sign-in, sign-out, static assets and `/api/status` remain accessible without a session.
 Sessions expire after `session_timeout_min` minutes (default: 480 = 8 hours).
 
 ### Security
 - **Token Auth** — Optional bearer token for control endpoints; dashboard bypasses via same-origin
 - **TLS Support** — HTTPS available for production deployments
-- **Event Logging** — SHA-256 hash-chained JSONL audit trail for chain-of-custody integrity
+- **Event logging** — A truncated SHA-256 chain checks record consistency. It cannot establish authorship or detect a complete rewrite.
 
 ### ATAK Integration
 - **CoT Export** — `/api/cot` generates MIL-STD-2525 Cursor-on-Target XML for all GPS-located devices
-- **Self-Position** — `/api/cot/self` broadcasts the Pi's own position as a friendly sensor platform
 - **Per-Device CoT** — `/api/cot/{mac}` for targeting specific devices
 - **Waypoint Export** — `/api/waypoints` generates Mission Planner compatible waypoint files
 
@@ -169,12 +197,11 @@ Sessions expire after `session_timeout_min` minutes (default: 480 = 8 hours).
 
 | # | Mission | Objective | Expected Outcome |
 |---|---------|-----------|------------------|
-| 1 | RF Survey | Fly the payload over an area, map all WiFi/BT devices | KML file opens in Google Earth showing device locations with signal data |
+| 1 | RF Survey | Fly the payload over an area, map all WiFi/BT devices | CSV export contains the survey records |
 | 2 | WiFi Hunt | Locate a hidden access point using Hunt Mode | Signal strength reaches > -50 dBm; operator identifies the AP's physical location |
 | 3 | RF Recording | Capture raw RF signals with GQRX and RTL-SDR | Saved `.raw` recording file viewable in GQRX waterfall display |
 | 4 | TPMS Monitoring | Detect vehicle tire pressure sensors at 433 MHz | TPMS device entries appear in the Live View device list |
 | 5 | Cellular Recon | Use gr-gsm and IMSI-catcher | Cell tower list and subscriber data captured |
-| 6 | KML Export | Export survey results to Google Earth | `.kml` file with placemarks rendered on the map at correct GPS coordinates |
 
 ## Configuration
 
@@ -268,23 +295,26 @@ sudo systemctl restart argus-dashboard
 | `/api/target/{query}` | GET | Hunt Mode: live RSSI for target SSID or MAC |
 | `/api/gps` | GET | Current GPS position |
 | `/api/activity` | GET | Recent device discoveries, new/min rate |
-| `/api/logs` | GET | Dashboard log entries from ring buffer |
 | `/api/profiles` | GET | List RF mission profiles |
 | `/api/profiles/switch` | POST | Switch active profile |
-| `/api/config/full` | GET/POST | Read/write configuration |
-| `/api/export/kml` | GET | Export as KML (Google Earth) |
+| `/api/config/full` | GET/POST | Read masked settings or save edited fields |
+| `/api/config/schema` | GET | List field types and required fields |
+| `/api/config/validate` | GET | Check saved settings without writing |
+| `/api/config/export` | GET | Download masked JSON |
+| `/api/config/import` | POST | Validate and import a JSON file |
+| `/api/config/restore-backup` | POST | Restore the previous file |
+| `/api/config/factory-reset` | POST | Restore factory defaults |
 | `/api/export/csv` | GET | Export as CSV |
 | `/api/cot` | GET | CoT XML for all GPS-located devices (ATAK) |
-| `/api/cot/self` | GET | CoT XML for Pi's own position |
 | `/api/cot/{mac}` | GET | CoT XML for a single device |
 | `/api/waypoints` | GET | Mission Planner waypoint file |
 | `/api/wifi-capture/toggle` | POST | Toggle WiFi between connectivity and capture |
 | `/api/preflight` | GET | Run hardware/service checks |
-| `/api/events/history` | GET | Operator event audit trail |
 
 Full OpenAPI schema available at `/docs` when running.
 
-A committed schema snapshot is also available at `docs/api/openapi.json` (regenerate with `python3 scripts/export-openapi.py`).
+The [committed schema](docs/api/openapi.json) predates this branch and includes
+routes absent here. Use the running app’s `/openapi.json` for its current routes.
 
 ## Troubleshooting
 
@@ -300,7 +330,26 @@ A committed schema snapshot is also available at `docs/api/openapi.json` (regene
 | WiFi capture 0 packets | Onboard brcmfmac is unreliable; use external USB adapter (Alpha cards) |
 | Session expired | Re-enter password at `/login`. Timeout is `session_timeout_min` in config. |
 
-## Validation
+## Offline checks
+
+From the repository root, validate the bundled [factory settings](config/argus.ini.factory)
+without opening the dashboard or writing to the device.
+
+```bash
+python -c "from argus.config_schema import validate; r = validate('config/argus.ini.factory'); print(r.ok, len(r.errors), len(r.warnings))"
+```
+
+Expected output is `True 0 0`. To exercise saving, authentication and recovery
+with temporary files, install the test dependencies in a virtual environment.
+
+```bash
+python -m pip install -r requirements-test.txt
+python -m pytest -q tests/test_config_durability.py tests/test_settings_http.py
+```
+
+These tests simulate storage errors. They do not exercise a physical power loss.
+
+## Device validation
 
 ```bash
 # Full preflight check
