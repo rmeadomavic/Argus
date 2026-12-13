@@ -1,13 +1,30 @@
-# Argus — RF Survey Toolkit
+# Argus
 
-![Platform](https://img.shields.io/badge/Platform-Raspberry_Pi_4-c51a4a?style=flat-square)
-![OS](https://img.shields.io/badge/OS-Kali_Linux_ARM64-557C94?style=flat-square)
-![RF](https://img.shields.io/badge/RF-Kismet_+_RTL--SDR-4a7c3f?style=flat-square)
+Argus shows which wireless devices are nearby, how active they are, and which
+channels they share. A Raspberry Pi collects the readings. The dashboard runs
+in a browser on your phone or computer.
 
-Transforms a Raspberry Pi 4 into a deployable RF survey payload for
-robotics platforms.
+<img src="docs/screenshots/live.png" alt="Argus live view with a searchable device list, packet counts and recent activity">
 
-[Dashboard screenshots](#dashboard-preview) · [Try a settings change](#try-a-settings-change) · [Offline checks](#offline-checks)
+**Live view** · This example shows 48 devices. The list on the left shows
+individual readings. The bars on the right compare packet counts.
+
+<img src="docs/screenshots/spectrum.png" alt="Channel chart with peaks on channels 1, 6 and 11 and a breakdown of devices by band and type">
+
+**Spectrum** · Channels 1, 6 and 11 each have six devices in this sample.
+The two charts below split the same 48 devices by frequency band and type.
+
+<details>
+<summary>See both views on a phone</summary>
+
+<img width="285" src="docs/screenshots/live-phone.png" alt="Phone view of the survey totals and device list"> <img width="285" src="docs/screenshots/spectrum-phone.png" alt="Phone view of the channel chart">
+
+</details>
+
+All examples use fictional device names and simulated readings. Open
+**Survey controls** to see the profile and capture settings.
+
+[Settings](#settings-preview) · [Try a settings change](#try-a-settings-change) · [Offline checks](#offline-checks) · [Hardware](#hardware)
 
 ## Architecture
 
@@ -72,16 +89,16 @@ sudo bash scripts/argus-setup.sh
 | SDR | Nooelec SMART (RTL2832U) | RF reception |
 | Storage | 128GB+ SD card | OS + capture data |
 
-## Dashboard preview
+## Settings preview
 
-| Device settings | Sign-in |
-| --- | --- |
-| ![Settings with a pending hostname change](docs/screenshots/settings.png) | ![Argus sign-in form with a password visibility toggle](docs/screenshots/argus-login.png) |
+![Device settings showing a pending edit and the save and reload buttons](docs/screenshots/settings.png)
 
 <details>
-<summary>Phone layouts</summary>
+<summary>Phone settings and sign-in screens</summary>
 
-[<img src="docs/screenshots/settings-phone.png" width="280" alt="Settings and recovery controls on a phone">](docs/screenshots/settings-phone.png) [<img src="docs/screenshots/argus-login-phone.png" width="280" alt="Argus sign-in on a phone">](docs/screenshots/argus-login-phone.png)
+[<img src="docs/screenshots/settings-phone.png" width="260" alt="Settings on a phone">](docs/screenshots/settings-phone.png) [<img src="docs/screenshots/argus-login-phone.png" width="260" alt="Sign-in on a phone">](docs/screenshots/argus-login-phone.png)
+
+[Full-size desktop sign-in](docs/screenshots/argus-login.png)
 
 </details>
 
@@ -142,10 +159,10 @@ replacement. Directory sync after replacement is available on Linux only.
 ## Dashboard
 
 ### Operations
-- **Live View** — Real-time device list with signal, MAC, type, packet count; animated stat cards with pulse glow
+- **Live View** — Search devices and compare readings, packet counts and recent activity.
 - **Hunt Mode** — Track target by SSID or MAC address with WARMER/COLDER feedback (WiFi + Bluetooth)
 - **Spectrum** — Channel utilization chart, band donut, device type donut, signal heatmap
-- **Leaderboard** — Top-8 most active devices with live-updating packet-count bars
+- **Most packets** — Compare the eight devices with the highest packet counts.
 - **Map** — Leaflet map with logarithmic bubble markers, rich popups, GPS breadcrumb trail
 - **Export** — CSV for analysis, with live device/GPS status bar
 - **RF Mission Profiles** — Switch between WiFi Survey, Bluetooth Recon, TPMS, ADS-B, Full Spectrum

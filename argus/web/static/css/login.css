@@ -26,7 +26,7 @@ main {
     box-shadow: 0 22px 56px #0005;
 }
 .brand { display: flex; align-items: center; gap: 12px; color: var(--accent); font-weight: 700; }
-.brand, footer { text-transform: uppercase; font-size: 13px; letter-spacing: .15em; }
+.brand { text-transform: uppercase; font-size: 13px; letter-spacing: .15em; }
 .brand span {
     width: 28px;
     height: 28px;
@@ -48,4 +48,3 @@ button:disabled { opacity: .6; cursor: wait; }
 button:hover { filter: brightness(1.09); }
 .login-error { color: #ffaea7; font-size: 14px; overflow-wrap: anywhere; }
 .login-error:not(:empty) { margin-top: 14px; }
-footer { margin-top: 26px; font-size: 11px; color: #a5b0b1; }

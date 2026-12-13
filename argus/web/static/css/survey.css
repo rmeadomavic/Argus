@@ -1,0 +1,188 @@
+/* Survey navigation and responsive workspace */
+:root {
+    --bg-dark: #0c1211;
+    --bg-sidebar: #101816;
+    --bg-input: #101817;
+    --bg-panel: #16201d;
+    --bg-panel-gradient: #16201d;
+    --border: #2c3934;
+    --card-border: var(--border);
+    --border-light: #41534b;
+    --text-primary: #f0f6f3;
+    --text-secondary: #bac9c1;
+    --text-dim: #99aea4;
+    --argus-green-light: #b7e98f;
+    --argus-muted: #c6dcbd;
+    --glow-green: none;
+    --bg-hover: #21332b;
+}
+header {
+    background: var(--bg-sidebar);
+    border-bottom: 1px solid var(--border);
+    box-shadow: none;
+    height: 64px;
+    padding-inline: clamp(16px, 3vw, 54px);
+}
+.logo-text {color: #c2efa3; letter-spacing: .1em; font-size: 19px}
+.logo-text::before {
+    display: inline-block;
+    content: "";
+    width: 22px;
+    height: 22px;
+    margin-right: 10px;
+    border-radius: 50%;
+    vertical-align: -4px;
+    background: repeating-linear-gradient(115deg,currentColor 0 4px,transparent 4px 7px);
+}
+header h1, .profile-badge, .status-pill, .tab, .sub-tab, .panel h2, .spectrum-card h3 {
+    text-transform: none;
+    letter-spacing: normal;
+}
+header h1 {font-weight: 450; color: var(--text-secondary)}
+.tabs {padding: 0 clamp(16px,3vw,54px); gap: 24px}
+.tab, .tab.active {
+    padding: 13px 2px;
+    border-radius: 0;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    box-shadow: none;
+}
+.tab.active {border-bottom-color: #b7e98f; color: #c2efa3}
+main {padding: 20px clamp(16px,3vw,54px)}
+#tab-operations {max-width: 1600px; margin-inline:auto}
+.survey-nav {display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:18px}
+.survey-nav .sub-tabs {flex:1; margin:0; padding:0; gap:4px; border:0; min-width:0; overflow:auto}
+.survey-nav .sub-tab, .survey-tools summary {
+    color: var(--text-secondary);
+    font: 600 14px/1.35 var(--font-sans);
+    padding: 9px 14px;
+    cursor:pointer;
+    white-space:nowrap;
+    background:transparent;
+    border:1px solid transparent;
+    border-radius:8px;
+}
+.survey-nav .sub-tab.active {background:#c2efa3; color:#11220d}
+.survey-nav .sub-tab:hover:not(.active), .survey-tools summary:hover {background:var(--bg-hover)}
+.survey-tools summary {border-color:var(--border-light); width:fit-content}
+.survey-tools[open] {flex-basis:100%}
+.survey-tools[open] summary {margin-bottom:14px}
+.survey-tools .profile-card {text-align:left; color:inherit; font-family:inherit}
+.survey-tools .profile-selector {margin:0}
+.survey-tools .wifi-capture-bar {margin:0; flex-wrap:wrap}
+#subtab-live.active {
+    display:grid;
+    gap:16px;
+    grid-template-columns:minmax(0,1fr) minmax(320px,30%);
+    grid-template-rows:auto auto 1fr;
+    grid-template-areas:"metrics metrics" "devices ranking" "devices recent";
+    align-items:start;
+}
+#subtab-live > :is(.panel,.stats-bar,.activity-feed,.leaderboard-panel) {margin:0; min-width:0}
+#subtab-live .stats-bar {
+    grid-area:metrics;
+    display:grid;
+    grid-template-columns:repeat(6,minmax(0,1fr));
+    padding:16px 0;
+    gap:0;
+    background:var(--bg-panel);
+    border:1px solid var(--border);
+    border-radius:12px;
+}
+#subtab-live .stat-card {
+    display:flex;
+    flex-direction:column;
+    align-items:flex-start;
+    padding:2px clamp(12px,2vw,32px);
+    border:none;
+    border-left:1px solid var(--border-light);
+    border-radius:0;
+    background:transparent;
+    box-shadow:none;
+    min-width:0;
+}
+#subtab-live .stat-card:first-child {border:0}
+#subtab-live .stat-card::before, .spectrum-card::before {display:none}
+#subtab-live .stat-card-value {font:650 30px/1.25 var(--font-sans); color:var(--text-primary); font-variant-numeric:tabular-nums}
+#subtab-live .stat-card:first-child .stat-card-value {color:#c2efa3}
+#subtab-live .stat-card-label {font:500 13px/1.5 var(--font-sans); color:var(--text-secondary); text-transform:none; letter-spacing:0}
+.survey-devices {grid-area:devices; border-radius:12px; padding:18px}
+.survey-devices .device-toolbar {align-items:center; margin-bottom:16px}
+.survey-devices .device-toolbar h2 {font-size:20px; border:0; padding:0; margin:0}
+.survey-devices .device-controls {align-items:center; gap:10px; flex-wrap:wrap}
+.survey-devices .device-filters {flex-wrap:wrap; gap:5px}
+.survey-devices .filter-btn {padding:6px 10px; font-size:12px; border-radius:6px}
+.survey-devices .filter-btn.active {background:#2a4430; color:#d4ffbe; border-color:#507e49}
+.survey-devices .device-name {font-size:15px; font-weight:600}
+.survey-devices .device-meta {color:var(--text-dim); font-size:12px}
+.survey-devices .device-signal {width:72px; flex-shrink:0}
+.device-signal small {display:block; font:11px var(--font-sans); color:var(--text-secondary)}
+.survey-devices .device-row {min-height:68px}
+.leaderboard-panel {grid-area:ranking}
+.activity-feed {grid-area:recent}
+#subtab-live :is(.leaderboard-panel,.activity-feed) {background:var(--bg-panel); border:1px solid var(--border); border-radius:12px; overflow:hidden}
+#subtab-live :is(.leaderboard-header,.activity-feed-header) {padding:15px 18px; background:none; border-bottom:1px solid var(--border)}
+#subtab-live :is(.activity-feed-label,.leaderboard-title) {font:600 16px var(--font-sans); color:var(--text-primary); letter-spacing:0; text-transform:none}
+.leaderboard-device-icon,.leaderboard-icon,.activity-feed-item .feed-icon {display:none}
+#subtab-live .leaderboard-row {padding:9px 14px; border:0; background:none}
+#subtab-live .leaderboard-info {font:13px var(--font-sans)}
+#subtab-live .leaderboard-bar {width:24%; background:#32423a; height:6px}
+#subtab-live .leaderboard-bar-fill {background:#90d7b5}
+#subtab-live .leaderboard-pkts {color:var(--text-primary)}
+.activity-feed-scroll {max-height:150px; padding:8px 16px}
+.activity-feed-item {padding:4px 0}
+.spectrum-grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+.spectrum-view-selector {padding-top:10px; border-top:none}
+.spectrum-donut-wrap circle {stroke-linecap:butt}
+.leaderboard-panel .leaderboard-rank {margin-right:6px}
+.survey-devices .device-filters {margin-bottom:0}
+.device-signal small {font-weight:400}
+.spectrum-card {border-radius:12px; padding:20px}
+.spectrum-card-header h3 {font:600 17px var(--font-sans); letter-spacing:0; text-transform:none; color:var(--text-primary)}
+.spectrum-grid .spectrum-chart-wrap {max-width:840px; margin:auto}
+.spectrum-card:has(.spectrum-donut-wrap) {display:grid; grid-template-columns: minmax(130px,40%) 1fr; align-items:center; gap:14px}
+.spectrum-card:has(.spectrum-donut-wrap) .spectrum-card-header {grid-column:1/-1; margin:0}
+.spectrum-card .spectrum-donut-wrap {width:100%; max-width:200px; height:auto; aspect-ratio:1; margin:auto}
+.spectrum-card .band-list {min-width:0}
+:focus-visible {outline:2px solid #b7e98f; outline-offset:3px}
+@media(max-width:1050px) {
+    #subtab-live.active {grid-template-areas:"metrics metrics" "devices devices" "ranking recent"; grid-template-columns:repeat(2,minmax(0,1fr))}
+    .spectrum-grid {grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:760px) {
+    main {padding:12px}
+    header {height:auto; padding:12px; gap:10px; flex-wrap:wrap}
+    header .header-left, header .header-right {width:100%; justify-content:space-between; gap:6px}
+    header h1 {display:none}
+    .tabs {justify-content:space-between; gap:8px}
+    .tab,.tab.active {padding:10px 4px}
+    .survey-nav .sub-tabs {flex:1 0 100%; display:grid; grid-template-columns:repeat(3,1fr); gap:3px}
+    .survey-nav .sub-tab {padding:8px 4px; font-size:13px; text-align:center}
+    .survey-tools summary {padding:5px 10px; font-size:13px}
+    .survey-nav {margin-bottom:12px; gap:8px}
+    #subtab-live.active {grid-template-areas:"metrics" "devices" "ranking" "recent"; grid-template-columns:minmax(0,1fr); gap:12px}
+    #subtab-live .stats-bar {grid-template-columns:repeat(3,minmax(0,1fr)); padding:10px 0; row-gap:10px}
+    #subtab-live .stat-card-value {font-size:22px}
+    #subtab-live .stat-card-label {font-size:12px}
+    #subtab-live .stat-card:nth-child(4) {border:0}
+    .survey-devices, .spectrum-card {padding:12px}
+    .survey-devices .device-toolbar {flex-wrap:wrap; gap:8px}
+    .survey-devices .device-search-wrap {flex:1 0 100%; max-width:none}
+    .survey-devices .device-row {gap:8px; padding:9px 0}
+    .survey-devices .device-signal {width:44px}
+    .survey-devices .device-meta {white-space:normal; word-break:break-word; font-size:11px}
+    .survey-devices .device-type {display:none}
+    .survey-devices .device-sparkline-wrap {width:44px; min-width:0}
+    .survey-devices .device-bar-container,.survey-devices .sparkline {width:100%}
+    .survey-devices .device-search {width:100%; max-width:none}
+    .survey-devices .device-info {min-width:0}
+    .survey-devices .device-controls {margin-bottom:8px}
+    .survey-devices .device-filters {margin-bottom:0}
+    .spectrum-card .spectrum-chart-wrap {overflow-x:auto}
+    #channel-chart {min-width:520px}
+    .survey-devices .device-name {font-size:14px}
+    .spectrum-card:has(.spectrum-donut-wrap) {grid-template-columns:minmax(0,1fr)}
+    .spectrum-card .sweep-config-row {flex-wrap:wrap}
+    .spectrum-card .spectrum-dropdown {max-width:100%}
+}

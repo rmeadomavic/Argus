@@ -1,5 +1,18 @@
 <!-- Argus Operations Tab — Jinja2 include fragment -->
 
+<div class="survey-nav">
+<!-- Sub-Tab Navigation -->
+<div class="sub-tabs" role="tablist" aria-label="Operations views">
+    <button id="sub-tab-btn-live" class="sub-tab active" data-subtab="live" role="tab" aria-selected="true" aria-controls="subtab-live" tabindex="0">Live View</button>
+    <button id="sub-tab-btn-map" class="sub-tab" data-subtab="map" role="tab" aria-selected="false" aria-controls="subtab-map" tabindex="-1">Map</button>
+    <button id="sub-tab-btn-spectrum" class="sub-tab" data-subtab="spectrum" role="tab" aria-selected="false" aria-controls="subtab-spectrum" tabindex="-1">Spectrum</button>
+    <button id="sub-tab-btn-hunt" class="sub-tab" data-subtab="hunt" role="tab" aria-selected="false" aria-controls="subtab-hunt" tabindex="-1">Hunt Mode</button>
+    <button id="sub-tab-btn-logs" class="sub-tab" data-subtab="logs" role="tab" aria-selected="false" aria-controls="subtab-logs" tabindex="-1">Logs</button>
+    <button id="sub-tab-btn-export" class="sub-tab" data-subtab="export" role="tab" aria-selected="false" aria-controls="subtab-export" tabindex="-1">Export</button>
+</div>
+
+<details class="survey-tools">
+    <summary>Survey controls</summary>
 <!-- Profile Selector -->
 <div class="profile-selector" id="profile-list">
     <div class="profile-card active" data-profile="wifi-survey">
@@ -23,7 +36,7 @@
 <!-- WiFi Capture Toggle -->
 <div class="wifi-capture-bar" id="wifi-capture-bar">
     <div class="wifi-capture-info">
-        <span class="wifi-capture-label">WiFi Capture</span>
+        <span class="wifi-capture-label">WiFi capture</span>
         <span class="wifi-capture-status" id="wifi-capture-status">Checking...</span>
     </div>
     <div class="wifi-adapter-info" id="wifi-adapter-info"></div>
@@ -35,14 +48,7 @@
     </div>
 </div>
 
-<!-- Sub-Tab Navigation -->
-<div class="sub-tabs" role="tablist" aria-label="Operations views">
-    <button id="sub-tab-btn-live" class="sub-tab active" data-subtab="live" role="tab" aria-selected="true" aria-controls="subtab-live" tabindex="0">Live View</button>
-    <button id="sub-tab-btn-map" class="sub-tab" data-subtab="map" role="tab" aria-selected="false" aria-controls="subtab-map" tabindex="-1">Map</button>
-    <button id="sub-tab-btn-spectrum" class="sub-tab" data-subtab="spectrum" role="tab" aria-selected="false" aria-controls="subtab-spectrum" tabindex="-1">Spectrum</button>
-    <button id="sub-tab-btn-hunt" class="sub-tab" data-subtab="hunt" role="tab" aria-selected="false" aria-controls="subtab-hunt" tabindex="-1">Hunt Mode</button>
-    <button id="sub-tab-btn-logs" class="sub-tab" data-subtab="logs" role="tab" aria-selected="false" aria-controls="subtab-logs" tabindex="-1">Logs</button>
-    <button id="sub-tab-btn-export" class="sub-tab" data-subtab="export" role="tab" aria-selected="false" aria-controls="subtab-export" tabindex="-1">Export</button>
+</details>
 </div>
 
 <!-- ── Live View ── -->
@@ -51,7 +57,7 @@
     <div class="stats-bar">
         <div class="stat-card">
             <div class="stat-card-value" id="stat-total">0</div>
-            <div class="stat-card-label">Total Devices</div>
+            <div class="stat-card-label">Total devices</div>
         </div>
         <div class="stat-card">
             <div class="stat-card-value" id="stat-wifi">0</div>
@@ -67,7 +73,7 @@
         </div>
         <div class="stat-card">
             <div class="stat-card-value" id="stat-strong">0</div>
-            <div class="stat-card-label">Strong (&gt;-50)</div>
+            <div class="stat-card-label">Tracked</div>
         </div>
         <div class="stat-card">
             <div class="stat-card-value" id="stat-new">--</div>
@@ -79,7 +85,7 @@
     <div class="activity-feed" id="activity-feed">
         <div class="activity-feed-header">
             <span class="activity-feed-dot"></span>
-            <span class="activity-feed-label">LIVE ACTIVITY</span>
+            <span class="activity-feed-label">Recent activity</span>
             <span class="activity-feed-count" id="activity-new-count">--</span>
         </div>
         <div class="activity-feed-scroll" id="activity-feed-scroll"></div>
@@ -89,7 +95,7 @@
     <div class="leaderboard-panel" id="leaderboard-panel">
         <div class="leaderboard-header">
             <span class="leaderboard-icon">&#9650;</span>
-            <span class="leaderboard-title">TOP ACTIVE</span>
+            <span class="leaderboard-title">Most packets</span>
             <span class="leaderboard-badge" id="leaderboard-count">--</span>
         </div>
         <div class="leaderboard-list" id="leaderboard-list">
@@ -97,11 +103,11 @@
         </div>
     </div>
 
-    <div class="panel">
+    <div class="panel survey-devices">
         <div class="device-toolbar">
-            <h2>Detected Devices <span id="device-count" class="badge">0</span></h2>
+            <h2>Devices <span id="device-count" class="badge">0</span></h2>
             <div class="device-search-wrap">
-                <input type="text" id="device-search" placeholder="Search devices..." class="device-search">
+                <input type="text" id="device-search" aria-label="Search devices" placeholder="Search devices" class="device-search">
             </div>
         </div>
         <div class="device-controls">
@@ -116,7 +122,7 @@
                 <button class="filter-btn" data-filter="band:fpv">FPV</button>
             </div>
             <div class="device-sort">
-                <select id="device-sort">
+                <select id="device-sort" aria-label="Sort devices">
                     <option value="packets">Packets (most)</option>
                     <option value="last-seen">Last Seen (newest)</option>
                     <option value="name">Name (A-Z)</option>
@@ -241,6 +247,63 @@
         </select>
     </div>
     <div class="spectrum-grid">
+        <!-- Channel Utilization Chart -->
+        <div class="spectrum-card spectrum-card-wide">
+            <div class="spectrum-card-header">
+                <h3 id="spec-chart-title">Channel Utilization</h3>
+                <span class="spectrum-card-badge" id="spec-ch-count">0 channels</span>
+            </div>
+            <div class="spectrum-chart-wrap" tabindex="0" role="region" aria-label="Channel counts">
+                <svg id="channel-chart" class="spectrum-svg" viewBox="0 0 720 220" preserveAspectRatio="xMidYMid meet">
+                    <!-- Grid rendered by JS -->
+                </svg>
+            </div>
+            <div class="spectrum-chart-legend">
+                <span class="spec-legend-item"><span class="spec-legend-swatch" style="background:var(--signal-cold)"></span> &lt;3 devices</span>
+                <span class="spec-legend-item"><span class="spec-legend-swatch" style="background:var(--signal-warm)"></span> 3-8 devices</span>
+                <span class="spec-legend-item"><span class="spec-legend-swatch" style="background:var(--signal-hot)"></span> &gt;8 devices</span>
+            </div>
+        </div>
+
+        <!-- Frequency Band Distribution -->
+        <div class="spectrum-card">
+            <div class="spectrum-card-header">
+                <h3>Band Distribution</h3>
+            </div>
+            <div class="spectrum-donut-wrap">
+                <svg id="band-donut" class="spectrum-svg" viewBox="0 0 240 240">
+                    <!-- Donut rendered by JS -->
+                </svg>
+                <div class="donut-center-text">
+                    <div class="donut-center-value" id="donut-total">0</div>
+                    <div class="donut-center-label">DEVICES</div>
+                </div>
+            </div>
+            <div class="band-list" id="band-list">
+                <!-- Band breakdown rendered by JS -->
+            </div>
+        </div>
+
+        <!-- Device Type Breakdown -->
+        <div class="spectrum-card">
+            <div class="spectrum-card-header">
+                <h3>Device Types</h3>
+                <span class="spectrum-card-badge" id="cat-device-count">0 classified</span>
+            </div>
+            <div class="spectrum-donut-wrap">
+                <svg id="category-donut" class="spectrum-svg" viewBox="0 0 240 240">
+                    <!-- Donut rendered by JS -->
+                </svg>
+                <div class="donut-center-text">
+                    <div class="donut-center-value" id="cat-donut-total">0</div>
+                    <div class="donut-center-label">DEVICES</div>
+                </div>
+            </div>
+            <div class="band-list" id="category-list">
+                <!-- Category breakdown rendered by JS -->
+            </div>
+        </div>
+
         <!-- RF Power Spectrum Sweep -->
         <div class="spectrum-card spectrum-card-wide" id="rf-sweep-card">
             <div class="spectrum-card-header">
@@ -296,70 +359,13 @@
             </div>
         </div>
 
-        <!-- Channel Utilization Chart -->
-        <div class="spectrum-card spectrum-card-wide">
-            <div class="spectrum-card-header">
-                <h3 id="spec-chart-title">Channel Utilization</h3>
-                <span class="spectrum-card-badge" id="spec-ch-count">0 channels</span>
-            </div>
-            <div class="spectrum-chart-wrap">
-                <svg id="channel-chart" class="spectrum-svg" viewBox="0 0 720 220" preserveAspectRatio="xMidYMid meet">
-                    <!-- Grid rendered by JS -->
-                </svg>
-            </div>
-            <div class="spectrum-chart-legend">
-                <span class="spec-legend-item"><span class="spec-legend-swatch" style="background:var(--signal-cold)"></span> &lt;3 devices</span>
-                <span class="spec-legend-item"><span class="spec-legend-swatch" style="background:var(--signal-warm)"></span> 3-8 devices</span>
-                <span class="spec-legend-item"><span class="spec-legend-swatch" style="background:var(--signal-hot)"></span> &gt;8 devices</span>
-            </div>
-        </div>
-
-        <!-- Frequency Band Distribution -->
-        <div class="spectrum-card">
-            <div class="spectrum-card-header">
-                <h3>Band Distribution</h3>
-            </div>
-            <div class="spectrum-donut-wrap">
-                <svg id="band-donut" class="spectrum-svg" viewBox="0 0 240 240">
-                    <!-- Donut rendered by JS -->
-                </svg>
-                <div class="donut-center-text">
-                    <div class="donut-center-value" id="donut-total">0</div>
-                    <div class="donut-center-label">DEVICES</div>
-                </div>
-            </div>
-            <div class="band-list" id="band-list">
-                <!-- Band breakdown rendered by JS -->
-            </div>
-        </div>
-
-        <!-- Device Type Breakdown -->
-        <div class="spectrum-card">
-            <div class="spectrum-card-header">
-                <h3>Device Types</h3>
-                <span class="spectrum-card-badge" id="cat-device-count">0 classified</span>
-            </div>
-            <div class="spectrum-donut-wrap">
-                <svg id="category-donut" class="spectrum-svg" viewBox="0 0 240 240">
-                    <!-- Donut rendered by JS -->
-                </svg>
-                <div class="donut-center-text">
-                    <div class="donut-center-value" id="cat-donut-total">0</div>
-                    <div class="donut-center-label">TYPES</div>
-                </div>
-            </div>
-            <div class="band-list" id="category-list">
-                <!-- Category breakdown rendered by JS -->
-            </div>
-        </div>
-
         <!-- Signal Heatmap Grid -->
         <div class="spectrum-card">
             <div class="spectrum-card-header">
                 <h3>RF Band Activity</h3>
                 <span class="spectrum-card-badge" id="spec-heatmap-info">Band vs Packets</span>
             </div>
-            <div class="spectrum-chart-wrap">
+            <div class="spectrum-chart-wrap" tabindex="0" role="region" aria-label="Channel counts">
                 <svg id="signal-heatmap" class="spectrum-svg" viewBox="0 0 400 200">
                     <!-- Heatmap rendered by JS -->
                 </svg>

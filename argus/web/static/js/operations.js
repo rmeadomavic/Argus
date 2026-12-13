@@ -203,12 +203,6 @@
         setStatValue("stat-bt", bt);
         setStatValue("stat-other", other);
         setStatValue("stat-strong", active);
-        // Update strong label to say "Tracked" (devices with packets)
-        var strongLabel = document.querySelector("#stat-strong")
-        if (strongLabel) {
-            var labelEl = strongLabel.parentElement && strongLabel.parentElement.querySelector(".stat-card-label");
-            if (labelEl) labelEl.textContent = "Tracked";
-        }
         var newEl = document.getElementById("stat-new");
         if (newEl) newEl.textContent = newPerMinute > 0 ? "+" + newPerMinute : "0";
 
@@ -535,7 +529,7 @@
             var sparkSvg = buildSparklineSVG(key);
 
             html += '<div class="device-row' + (d.is_new ? ' device-new' : '') + '" data-phy="' + escapeHtml(d.phy || "") + '" data-device-key="' + escapeHtml(key) + '">';
-            html += '  <div class="device-signal ' + actCls + '">' + (icon ? '<span class="device-icon">' + icon + '</span>' : '') + '<span>' + escapeHtml(signalDisplay) + '</span></div>';
+            html += '  <div class="device-signal ' + actCls + '">' + (icon ? '<span class="device-icon">' + icon + '</span>' : '') + '<span>' + escapeHtml(signalDisplay) + '<small>' + (noSignal ? 'pkts' : 'dBm') + '</small></span></div>';
             html += '  <div class="device-sparkline-wrap">';
             if (sparkSvg) {
                 html += sparkSvg;
@@ -1340,7 +1334,7 @@
         { id: "tv",       label: "TVs/Display",color: "#ec4899", icon: "\uD83D\uDCFA" },
         { id: "iot",      label: "IoT Devices",color: "#14b8a6", icon: "\uD83D\uDD0C" },
         { id: "vehicle",  label: "Vehicles",   color: "#ef5350", icon: "\uD83D\uDE97" },
-        { id: "other",    label: "Other/Unclassified", color: "#6b7280", icon: "\uD83D\uDCE1" }
+        { id: "other",    label: "Other", color: "#6b7280", icon: "\uD83D\uDCE1" }
     ];
 
     function renderCategoryDonut(devices) {
@@ -1616,7 +1610,8 @@
 
         profiles.forEach(function (p) {
             var isActive = p.id === activeId;
-            var card = document.createElement("div");
+            var card = document.createElement("button");
+            card.type = "button";
             card.className = "profile-card" + (isActive ? " active" : "");
             card.dataset.profile = p.id;
 

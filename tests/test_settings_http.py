@@ -45,8 +45,11 @@ def test_sign_in_and_settings_templates(settings):
         page = client.get("/login")
         assert page.status_code == 200
         assert 'id="login-password"' in page.text
+        assert "<footer" not in page.text
         login(client)
         dashboard = client.get("/")
+        assert "footer-classification" not in dashboard.text
+        assert "footer-classification" not in client.get("/overview").text
         assert dashboard.status_code == 200
         assert 'id="btn-config-check"' in dashboard.text
 

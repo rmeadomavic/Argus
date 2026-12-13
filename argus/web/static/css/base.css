@@ -496,12 +496,6 @@ footer::before {
     background: linear-gradient(90deg, transparent, var(--argus-green), transparent);
 }
 
-.footer-classification {
-    color: var(--argus-muted);
-    font-weight: 700;
-    letter-spacing: var(--ls-wide);
-}
-
 /* ── Loading / Empty State ── */
 .loading {
     text-align: center;
