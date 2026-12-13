@@ -1,13 +1,12 @@
 """Config file read/write with file locking for Argus.
 
-Provides safe concurrent access to argus.ini via fcntl file locking,
+Provides safe concurrent access to argus.ini via a stable sidecar lock,
 automatic backups, and factory-reset support.
 """
 
 from __future__ import annotations
 
 import configparser
-import fcntl
 import logging
 import os
 import stat
@@ -16,6 +15,17 @@ from contextlib import contextmanager
 from io import StringIO
 from pathlib import Path
 from typing import Any
+
+if os.name == "nt":
+    import msvcrt
+
+    import ntsecuritycon
+    import pywintypes
+    import win32con
+    import win32file
+    import win32security as security
+else:
+    import fcntl
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +108,7 @@ def read_config_raw() -> dict[str, dict[str, str]]:
     """
     path = get_config_path()
     config = configparser.ConfigParser(inline_comment_prefixes=(";", "#"))
-    config.read(path)
+    config.read(path, encoding="utf-8")
 
     result: dict[str, dict[str, str]] = {}
     for section in config.sections():
@@ -113,16 +123,49 @@ def read_config_raw() -> dict[str, dict[str, str]]:
 
 
 @contextmanager
-def _locked(path: Path):
+def _exclusive_lock(path: Path):
     # Lock a stable inode across the entire read/merge/replace transaction.
     # The lock file must remain in place between writers.
     lock = path.with_name(path.name + ".lock")
-    fd = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    if lock.is_symlink():
+        raise ValueError("Refusing to lock a symlink")
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(lock, flags, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
+        if os.name == "nt":
+            # Wait in the kernel instead of exhausting the CRT's ten retries.
+            handle = msvcrt.get_osfhandle(fd)
+            offset = pywintypes.OVERLAPPED()
+            win32file.LockFileEx(handle, win32con.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, offset)
+            try:
+                yield
+            finally:
+                win32file.UnlockFileEx(handle, 0, 1, offset)
+        else:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
     finally:
         os.close(fd)
+
+
+def _windows_permissions(candidate: Path, path: Path, private: bool):
+    """Apply the original DACL or an owner-only ACL before writing any data."""
+    flags = security.DACL_SECURITY_INFORMATION
+    if private or not path.exists():
+        owner = security.GetFileSecurity(
+            str(candidate), security.OWNER_SECURITY_INFORMATION
+        ).GetSecurityDescriptorOwner()
+        acl = security.ACL()
+        acl.AddAccessAllowedAce(security.ACL_REVISION, ntsecuritycon.FILE_ALL_ACCESS, owner)
+        flags |= security.PROTECTED_DACL_SECURITY_INFORMATION
+    else:
+        descriptor = security.GetFileSecurity(str(path), flags)
+        acl = descriptor.GetSecurityDescriptorDacl()
+        if descriptor.GetSecurityDescriptorControl()[0] & security.SE_DACL_PROTECTED:
+            flags |= security.PROTECTED_DACL_SECURITY_INFORMATION
+    security.SetNamedSecurityInfo(
+        str(candidate), security.SE_FILE_OBJECT, flags, None, None, acl, None
+    )
 
 
 @contextmanager
@@ -139,14 +182,20 @@ def _stage(path: Path, *, private: bool = False):
                 info = path.stat()
                 if not stat.S_ISREG(info.st_mode):
                     raise ValueError("Expected a regular config file")
-                current = os.fstat(stream.fileno())
-                if (info.st_uid, info.st_gid) != (current.st_uid, current.st_gid):
-                    os.fchown(stream.fileno(), info.st_uid, info.st_gid)
-                if not private:
-                    os.fchmod(stream.fileno(), info.st_mode & 0o777)
+                if os.name != "nt":
+                    current = os.fstat(stream.fileno())
+                    if (info.st_uid, info.st_gid) != (current.st_uid, current.st_gid):
+                        os.fchown(stream.fileno(), info.st_uid, info.st_gid)
+                    if not private:
+                        os.fchmod(stream.fileno(), info.st_mode & 0o777)
+            if os.name == "nt":
+                _windows_permissions(candidate, path, private)
             yield stream
         finally:
-            candidate.unlink(missing_ok=True)
+            try:
+                stream.close()
+            finally:
+                candidate.unlink(missing_ok=True)
 
 
 def _publish(stream, path: Path):
@@ -155,6 +204,9 @@ def _publish(stream, path: Path):
     os.fsync(stream.fileno())
     stream.close()
     os.replace(stream.name, path)
+    if os.name == "nt":
+        # Windows does not support POSIX directory fsync.
+        return
     fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(fd)
@@ -173,7 +225,7 @@ def write_config(
 ) -> dict[str, Any]:
     """Serialize edits and optionally validate imports before publication."""
     path = get_config_path()
-    with _locked(path):
+    with _exclusive_lock(path):
         return _merge_locked(path, updates, validate_import)
 
 
@@ -247,7 +299,7 @@ def restore_backup() -> bool:
     """Restore argus.ini from argus.ini.bak. Returns True on success."""
     path = get_config_path()
     bak = _backup_path()
-    with _locked(path):
+    with _exclusive_lock(path):
         if not bak.exists() or not _parseable(bak):
             return False
         _copy(bak, path)
@@ -267,7 +319,7 @@ def restore_factory() -> bool:
     """
     path = get_config_path()
     factory = _factory_path()
-    with _locked(path):
+    with _exclusive_lock(path):
         if not factory.exists() or not _parseable(factory):
             return False
         if path.exists() and _parseable(path):
@@ -292,7 +344,7 @@ def backup_on_boot() -> None:
     path = get_config_path()
     if not path.exists():
         return
-    with _locked(path):
+    with _exclusive_lock(path):
         if not _parseable(path):
             logger.warning("Invalid config, keeping previous backup")
             return

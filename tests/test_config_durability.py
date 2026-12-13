@@ -33,8 +33,19 @@ def test_edit_backup_restore_and_visibility(active, caplog):
     assert api.read_config_raw()["dashboard"]["password"] == "fake-secret"
     assert api.read_config()["dashboard"]["password"] == "***"
     assert result["restart_required"] == ["general.hostname"]
-    assert stat.S_IMODE(active.stat().st_mode) == 0o640
-    assert stat.S_IMODE(api._backup_path().stat().st_mode) == 0o600
+    if os.name == "nt":
+        import win32security as security
+
+        descriptor = security.GetFileSecurity(
+            str(api._backup_path()),
+            security.OWNER_SECURITY_INFORMATION | security.DACL_SECURITY_INFORMATION,
+        )
+        acl = descriptor.GetSecurityDescriptorDacl()
+        assert acl.GetAceCount() == 1
+        assert acl.GetAce(0)[2] == descriptor.GetSecurityDescriptorOwner()
+    else:
+        assert stat.S_IMODE(active.stat().st_mode) == 0o640
+        assert stat.S_IMODE(api._backup_path().stat().st_mode) == 0o600
     api.write_config({"general": {"hostname": "another"}})
     assert api.restore_backup()
     assert api.read_config()["general"]["hostname"] == "new"
@@ -46,7 +57,7 @@ def test_edit_backup_restore_and_visibility(active, caplog):
         ("serialize", 1),
         ("fsync", 1),
         ("fsync", 2),
-        ("fsync", 3),
+        *([("fsync", 3)] if os.name == "posix" else []),
         ("replace", 1),
         ("replace", 2),
     ],
@@ -76,6 +87,7 @@ def test_precommit_failure_keeps_active(active, monkeypatch, operation, nth):
     assert api._backup_path().read_bytes() == ORIGINAL
 
 
+@pytest.mark.skipif(os.name == "nt", reason="directory fsync is POSIX-only")
 def test_error_after_rename_reports_uncertain_durability(active, monkeypatch):
     real = os.fsync
     calls = 0
@@ -130,7 +142,8 @@ def test_unreadable_file_never_replaced(active, monkeypatch):
 
 
 def test_concurrent_edits_survive(active):
-    workers = 8
+    # Exceed the ten retries of the Windows CRT's blocking lock.
+    workers = 16
     barrier = Barrier(workers, timeout=10)
     active.write_text("[general]\n" + "".join(f"k{i}=old\n" for i in range(workers)))
 

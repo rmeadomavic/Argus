@@ -23,10 +23,25 @@ try:
         read_config_raw,
     )
     HAS_CONFIG_API = True
-except ImportError:
+    CONFIG_API_IMPORT_ERROR: str | None = None
+except ImportError as _exc:  # pragma: no cover - only hit on a broken install
+    # Keep the dashboard importable without the config API, but define every
+    # name callers import from here so a failure shows up as a clear 503 /
+    # log line instead of an unrelated "cannot import name X" elsewhere.
     HAS_CONFIG_API = False
+    CONFIG_API_IMPORT_ERROR = f"{type(_exc).__name__}: {_exc}"
+    REDACTED_VALUE = "***"
+
+    def _config_api_unavailable(*_args, **_kwargs):
+        raise RuntimeError(f"argus.config_api unavailable ({CONFIG_API_IMPORT_ERROR})")
+
+    read_config = write_config = restore_backup = restore_factory = _config_api_unavailable
+    set_config_path = get_config_path = read_config_raw = _config_api_unavailable
+    has_backup = has_factory = _config_api_unavailable
 
 log = logging.getLogger(__name__)
+if not HAS_CONFIG_API:
+    log.warning("Config API disabled: %s", CONFIG_API_IMPORT_ERROR)
 
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
