@@ -76,12 +76,12 @@ sudo bash scripts/argus-setup.sh
 
 | Device settings | Sign-in |
 | --- | --- |
-| [![Settings with a pending hostname change](docs/screenshots/settings.png)](docs/screenshots/settings.png) | [![Argus sign-in form with a password visibility toggle](docs/screenshots/argus-login.png)](docs/screenshots/argus-login.png) |
+| ![Settings with a pending hostname change](docs/screenshots/settings.png) | ![Argus sign-in form with a password visibility toggle](docs/screenshots/argus-login.png) |
 
 <details>
 <summary>Phone layouts</summary>
 
-<img src="docs/screenshots/settings-phone.png" width="280" alt="Settings and recovery controls on a phone"> <img src="docs/screenshots/argus-login-phone.png" width="280" alt="Argus sign-in on a phone">
+[<img src="docs/screenshots/settings-phone.png" width="280" alt="Settings and recovery controls on a phone">](docs/screenshots/settings-phone.png) [<img src="docs/screenshots/argus-login-phone.png" width="280" alt="Argus sign-in on a phone">](docs/screenshots/argus-login-phone.png)
 
 </details>
 
